@@ -119,160 +119,183 @@ static const char k_pais_txt[] __attribute__((section(".rodata.k_pais_txt"))) =
 _Static_assert(sizeof(k_pais_txt) <= 65535U,
                "k_pais_off[] es uint16_t: el bloque de nombres no puede pasar de 64 kB");
 
+/*
+ * CADA FILA CON T(), Y NO CON DOS NUMEROS SUELTOS - 10/12/2026.
+ *
+ * Aqui habia `{ espanol, ingles }` escrito a mano. Con un idioma por
+ * imagen IDIOMA_N vale 1, asi que el segundo numero de cada fila SOBRA y
+ * el compilador lo tira: las 153 filas se quedaban con el primero, que es
+ * el espanol, EN LAS DOS IMAGENES. La inglesa enseñaba los 153 paises en
+ * castellano -Croacia, Alemania, Japon- y seguia enseñandolos aunque el
+ * bloque de nombres si llevara los dos.
+ *
+ * El compilador lo decia, 153 veces: "excess elements in array
+ * initializer". Nadie leyo el aviso porque no rompia la compilacion y se
+ * perdia entre las lineas del `make`. Lo encontro un usuario del proyecto
+ * compilando con una version mas nueva de las herramientas.
+ *
+ * T() es el mismo que usan todas las demas tablas de dos idiomas: en la
+ * imagen espanola se dobla a { es }, en la inglesa a { en }, y con los
+ * dos idiomas a { es, en }. Asi la fila tiene SIEMPRE tantos elementos
+ * como IDIOMA_N, que es lo que el aviso estaba pidiendo.
+ *
+ * Lo vigila tools/idioma_check.py: una tabla [IDIOMA_N] cuyas filas no
+ * pasen por T() es este mismo fallo otra vez.
+ */
 static const uint16_t k_pais_off[][IDIOMA_N] __attribute__((section(".rodata.k_pais_off"))) = {
-    {     0,     8 },   /* Croacia        Croatia */
-    {    16,    16 },   /* Malta          Malta */
-    {    22,    22 },   /* Portugal       Portugal */
-    {    31,    31 },   /* Azores         Azores */
-    {    38,    47 },   /* Alemania       Germany */
-    {    55,    55 },   /* Bosnia         Bosnia */
-    {    62,    71 },   /* Baleares       Balearics */
-    {    81,    90 },   /* Canarias       Canaries */
-    {    99,    99 },   /* Ceuta-Melilla  Ceuta-Melilla */
-    {   113,   120 },   /* Espana         Spain */
-    {   126,   134 },   /* Irlanda        Ireland */
-    {   142,   151 },   /* Moldavia       Moldova */
-    {   159,   159 },   /* Estonia        Estonia */
-    {   167,   179 },   /* Bielorrusia    Belarus */
-    {   187,   195 },   /* Francia        France */
-    {   202,   213 },   /* Inglaterra     England */
-    {   221,   233 },   /* Isla de Man    Isle of Man */
-    {   245,   256 },   /* Irlanda N.     N. Ireland */
-    {   267,   267 },   /* Jersey         Jersey */
-    {   274,   282 },   /* Escocia        Scotland */
-    {   291,   291 },   /* Guernsey       Guernsey */
-    {   300,   306 },   /* Gales          Wales */
-    {   312,   320 },   /* Hungria        Hungary */
-    {   328,   328 },   /* Liechtenstein  Liechtenstein */
-    {   342,   348 },   /* Suiza          Switzerland */
-    {   360,   369 },   /* Vaticano       Vatican */
-    {   377,   384 },   /* Italia         Italy */
-    {   390,   398 },   /* Cerdena        Sardinia */
-    {   407,   415 },   /* Sicilia        Sicily */
-    {   422,   430 },   /* Noruega        Norway */
-    {   437,   448 },   /* Luxemburgo     Luxembourg */
-    {   459,   468 },   /* Lituania       Lithuania */
-    {   478,   478 },   /* Bulgaria       Bulgaria */
-    {   487,   487 },   /* Austria        Austria */
-    {   495,   495 },   /* Aland          Aland */
-    {   501,   511 },   /* Finlandia      Finland */
-    {   519,   530 },   /* Rep. Checa     Czechia */
-    {   538,   549 },   /* Eslovaquia     Slovakia */
-    {   558,   566 },   /* Belgica        Belgium */
-    {   574,   580 },   /* Feroe          Faroes */
-    {   587,   597 },   /* Dinamarca      Denmark */
-    {   605,   613 },   /* Holanda        Netherlands */
-    {   625,   635 },   /* Eslovenia      Slovenia */
-    {   644,   651 },   /* Suecia         Sweden */
-    {   658,   666 },   /* Polonia        Poland */
-    {   673,   684 },   /* Dodecaneso     Dodecanese */
-    {   695,   701 },   /* Creta          Crete */
-    {   707,   714 },   /* Grecia         Greece */
-    {   721,   721 },   /* San Marino     San Marino */
-    {   732,   740 },   /* Turquia        Turkey */
-    {   747,   756 },   /* Islandia       Iceland */
-    {   764,   772 },   /* Corcega        Corsica */
-    {   780,   788 },   /* Ucrania        Ukraine */
-    {   796,   804 },   /* Letonia        Latvia */
-    {   811,   819 },   /* Rumania        Romania */
-    {   827,   827 },   /* Serbia         Serbia */
-    {   834,   834 },   /* Macedonia      Macedonia */
-    {   844,   844 },   /* Kosovo         Kosovo */
-    {   851,   851 },   /* Albania        Albania */
-    {   859,   859 },   /* Gibraltar      Gibraltar */
-    {   869,   869 },   /* Monaco         Monaco */
-    {   876,   876 },   /* Montenegro     Montenegro */
-    {   887,   893 },   /* Rusia          Russia */
-    {   900,   911 },   /* Kazajistan     Kazakhstan */
-    {   922,   933 },   /* Kirguistan     Kyrgyzstan */
-    {   944,   955 },   /* Tayikistan     Tajikistan */
-    {   966,   966 },   /* Turkmenistan   Turkmenistan */
-    {   979,   979 },   /* Uzbekistan     Uzbekistan */
-    {   990,  1001 },   /* Azerbaiyan     Azerbaijan */
-    {  1012,  1012 },   /* Georgia        Georgia */
-    {  1020,  1020 },   /* Armenia        Armenia */
-    {  1028,  1035 },   /* EE.UU.         USA */
-    {  1039,  1045 },   /* Hawai          Hawaii */
-    {  1052,  1052 },   /* Alaska         Alaska */
-    {  1059,  1059 },   /* Puerto Rico    Puerto Rico */
-    {  1071,  1071 },   /* Canada         Canada */
-    {  1078,  1078 },   /* Mexico         Mexico */
-    {  1085,  1085 },   /* Argentina      Argentina */
-    {  1095,  1102 },   /* Brasil         Brazil */
-    {  1109,  1109 },   /* Chile          Chile */
-    {  1115,  1115 },   /* Colombia       Colombia */
-    {  1124,  1124 },   /* Uruguay        Uruguay */
-    {  1132,  1132 },   /* Venezuela      Venezuela */
-    {  1142,  1142 },   /* Peru           Peru */
-    {  1147,  1147 },   /* Bolivia        Bolivia */
-    {  1155,  1155 },   /* Ecuador        Ecuador */
-    {  1163,  1163 },   /* Paraguay       Paraguay */
-    {  1172,  1172 },   /* Cuba           Cuba */
-    {  1177,  1191 },   /* Rep. Dominic.  Dominican Rep. */
-    {  1206,  1206 },   /* Costa Rica     Costa Rica */
-    {  1217,  1217 },   /* Panama         Panama */
-    {  1224,  1224 },   /* Guatemala      Guatemala */
-    {  1234,  1234 },   /* Barbados       Barbados */
-    {  1243,  1243 },   /* Trinidad       Trinidad */
-    {  1252,  1266 },   /* Antillas Hol.  Neth. Antilles */
-    {  1281,  1291 },   /* Martinica      Martinique */
-    {  1302,  1312 },   /* Guadalupe      Guadeloupe */
-    {  1323,  1335 },   /* Guayana Fr.    Fr. Guiana */
-    {  1346,  1354 },   /* Surinam        Suriname */
-    {  1363,  1371 },   /* Granada        Grenada */
-    {  1379,  1386 },   /* Belice         Belize */
-    {  1393,  1403 },   /* Marruecos      Morocco */
-    {  1411,  1419 },   /* Argelia        Algeria */
-    {  1427,  1433 },   /* Tunez          Tunisia */
-    {  1441,  1447 },   /* Libia          Libya */
-    {  1453,  1460 },   /* Egipto         Egypt */
-    {  1466,  1476 },   /* Sudafrica      South Africa */
-    {  1489,  1500 },   /* Cabo Verde     Cape Verde */
-    {  1511,  1511 },   /* Madeira        Madeira */
-    {  1519,  1525 },   /* Kenia          Kenya */
-    {  1531,  1531 },   /* Tanzania       Tanzania */
-    {  1540,  1540 },   /* Zambia         Zambia */
-    {  1547,  1556 },   /* Zimbabue       Zimbabwe */
-    {  1565,  1565 },   /* Gabon          Gabon */
-    {  1571,  1584 },   /* Costa Marfil   Ivory Coast */
-    {  1596,  1596 },   /* Ghana          Ghana */
-    {  1602,  1602 },   /* Nigeria        Nigeria */
-    {  1610,  1610 },   /* Senegal        Senegal */
-    {  1618,  1627 },   /* Mauricio       Mauritius */
-    {  1637,  1637 },   /* Reunion        Reunion */
-    {  1645,  1645 },   /* Madagascar     Madagascar */
-    {  1656,  1662 },   /* Japon          Japan */
-    {  1668,  1668 },   /* China          China */
-    {  1674,  1674 },   /* Taiwan         Taiwan */
-    {  1681,  1691 },   /* Corea Sur      South Korea */
-    {  1703,  1703 },   /* India          India */
-    {  1709,  1718 },   /* Singapur       Singapore */
-    {  1728,  1738 },   /* Tailandia      Thailand */
-    {  1747,  1755 },   /* Malasia        Malaysia */
-    {  1764,  1764 },   /* Indonesia      Indonesia */
-    {  1774,  1784 },   /* Filipinas      Philippines */
-    {  1796,  1796 },   /* Australia      Australia */
-    {  1806,  1820 },   /* Nueva Zelanda  New Zealand */
-    {  1832,  1832 },   /* Israel         Israel */
-    {  1839,  1839 },   /* Oman           Oman */
-    {  1844,  1853 },   /* Emiratos       UAE */
-    {  1857,  1857 },   /* Qatar          Qatar */
-    {  1863,  1870 },   /* Barein         Bahrain */
-    {  1878,  1891 },   /* Arabia Saudi   Saudi Arabia */
-    {  1904,  1904 },   /* Kuwait         Kuwait */
-    {  1911,  1916 },   /* Irak           Iraq */
-    {  1921,  1921 },   /* Iran           Iran */
-    {  1926,  1926 },   /* Pakistan       Pakistan */
-    {  1935,  1945 },   /* Banglades      Bangladesh */
-    {  1956,  1956 },   /* Laos           Laos */
-    {  1961,  1969 },   /* Camboya        Cambodia */
-    {  1978,  1978 },   /* Vietnam        Vietnam */
-    {  1986,  1986 },   /* Mongolia       Mongolia */
-    {  1995,  1995 },   /* Guam           Guam */
-    {  2000,  2013 },   /* N. Caledonia   New Caledonia */
-    {  2027,  2041 },   /* Polinesia Fr.  Fr. Polynesia */
-    {  2055,  2067 },   /* Groenlandia    Greenland */
-    {  2077,  2088 },   /* Pantelaria     Pantelleria */
+    T(    0,     8),   /* Croacia        Croatia */
+    T(   16,    16),   /* Malta          Malta */
+    T(   22,    22),   /* Portugal       Portugal */
+    T(   31,    31),   /* Azores         Azores */
+    T(   38,    47),   /* Alemania       Germany */
+    T(   55,    55),   /* Bosnia         Bosnia */
+    T(   62,    71),   /* Baleares       Balearics */
+    T(   81,    90),   /* Canarias       Canaries */
+    T(   99,    99),   /* Ceuta-Melilla  Ceuta-Melilla */
+    T(  113,   120),   /* Espana         Spain */
+    T(  126,   134),   /* Irlanda        Ireland */
+    T(  142,   151),   /* Moldavia       Moldova */
+    T(  159,   159),   /* Estonia        Estonia */
+    T(  167,   179),   /* Bielorrusia    Belarus */
+    T(  187,   195),   /* Francia        France */
+    T(  202,   213),   /* Inglaterra     England */
+    T(  221,   233),   /* Isla de Man    Isle of Man */
+    T(  245,   256),   /* Irlanda N.     N. Ireland */
+    T(  267,   267),   /* Jersey         Jersey */
+    T(  274,   282),   /* Escocia        Scotland */
+    T(  291,   291),   /* Guernsey       Guernsey */
+    T(  300,   306),   /* Gales          Wales */
+    T(  312,   320),   /* Hungria        Hungary */
+    T(  328,   328),   /* Liechtenstein  Liechtenstein */
+    T(  342,   348),   /* Suiza          Switzerland */
+    T(  360,   369),   /* Vaticano       Vatican */
+    T(  377,   384),   /* Italia         Italy */
+    T(  390,   398),   /* Cerdena        Sardinia */
+    T(  407,   415),   /* Sicilia        Sicily */
+    T(  422,   430),   /* Noruega        Norway */
+    T(  437,   448),   /* Luxemburgo     Luxembourg */
+    T(  459,   468),   /* Lituania       Lithuania */
+    T(  478,   478),   /* Bulgaria       Bulgaria */
+    T(  487,   487),   /* Austria        Austria */
+    T(  495,   495),   /* Aland          Aland */
+    T(  501,   511),   /* Finlandia      Finland */
+    T(  519,   530),   /* Rep. Checa     Czechia */
+    T(  538,   549),   /* Eslovaquia     Slovakia */
+    T(  558,   566),   /* Belgica        Belgium */
+    T(  574,   580),   /* Feroe          Faroes */
+    T(  587,   597),   /* Dinamarca      Denmark */
+    T(  605,   613),   /* Holanda        Netherlands */
+    T(  625,   635),   /* Eslovenia      Slovenia */
+    T(  644,   651),   /* Suecia         Sweden */
+    T(  658,   666),   /* Polonia        Poland */
+    T(  673,   684),   /* Dodecaneso     Dodecanese */
+    T(  695,   701),   /* Creta          Crete */
+    T(  707,   714),   /* Grecia         Greece */
+    T(  721,   721),   /* San Marino     San Marino */
+    T(  732,   740),   /* Turquia        Turkey */
+    T(  747,   756),   /* Islandia       Iceland */
+    T(  764,   772),   /* Corcega        Corsica */
+    T(  780,   788),   /* Ucrania        Ukraine */
+    T(  796,   804),   /* Letonia        Latvia */
+    T(  811,   819),   /* Rumania        Romania */
+    T(  827,   827),   /* Serbia         Serbia */
+    T(  834,   834),   /* Macedonia      Macedonia */
+    T(  844,   844),   /* Kosovo         Kosovo */
+    T(  851,   851),   /* Albania        Albania */
+    T(  859,   859),   /* Gibraltar      Gibraltar */
+    T(  869,   869),   /* Monaco         Monaco */
+    T(  876,   876),   /* Montenegro     Montenegro */
+    T(  887,   893),   /* Rusia          Russia */
+    T(  900,   911),   /* Kazajistan     Kazakhstan */
+    T(  922,   933),   /* Kirguistan     Kyrgyzstan */
+    T(  944,   955),   /* Tayikistan     Tajikistan */
+    T(  966,   966),   /* Turkmenistan   Turkmenistan */
+    T(  979,   979),   /* Uzbekistan     Uzbekistan */
+    T(  990,  1001),   /* Azerbaiyan     Azerbaijan */
+    T( 1012,  1012),   /* Georgia        Georgia */
+    T( 1020,  1020),   /* Armenia        Armenia */
+    T( 1028,  1035),   /* EE.UU.         USA */
+    T( 1039,  1045),   /* Hawai          Hawaii */
+    T( 1052,  1052),   /* Alaska         Alaska */
+    T( 1059,  1059),   /* Puerto Rico    Puerto Rico */
+    T( 1071,  1071),   /* Canada         Canada */
+    T( 1078,  1078),   /* Mexico         Mexico */
+    T( 1085,  1085),   /* Argentina      Argentina */
+    T( 1095,  1102),   /* Brasil         Brazil */
+    T( 1109,  1109),   /* Chile          Chile */
+    T( 1115,  1115),   /* Colombia       Colombia */
+    T( 1124,  1124),   /* Uruguay        Uruguay */
+    T( 1132,  1132),   /* Venezuela      Venezuela */
+    T( 1142,  1142),   /* Peru           Peru */
+    T( 1147,  1147),   /* Bolivia        Bolivia */
+    T( 1155,  1155),   /* Ecuador        Ecuador */
+    T( 1163,  1163),   /* Paraguay       Paraguay */
+    T( 1172,  1172),   /* Cuba           Cuba */
+    T( 1177,  1191),   /* Rep. Dominic.  Dominican Rep. */
+    T( 1206,  1206),   /* Costa Rica     Costa Rica */
+    T( 1217,  1217),   /* Panama         Panama */
+    T( 1224,  1224),   /* Guatemala      Guatemala */
+    T( 1234,  1234),   /* Barbados       Barbados */
+    T( 1243,  1243),   /* Trinidad       Trinidad */
+    T( 1252,  1266),   /* Antillas Hol.  Neth. Antilles */
+    T( 1281,  1291),   /* Martinica      Martinique */
+    T( 1302,  1312),   /* Guadalupe      Guadeloupe */
+    T( 1323,  1335),   /* Guayana Fr.    Fr. Guiana */
+    T( 1346,  1354),   /* Surinam        Suriname */
+    T( 1363,  1371),   /* Granada        Grenada */
+    T( 1379,  1386),   /* Belice         Belize */
+    T( 1393,  1403),   /* Marruecos      Morocco */
+    T( 1411,  1419),   /* Argelia        Algeria */
+    T( 1427,  1433),   /* Tunez          Tunisia */
+    T( 1441,  1447),   /* Libia          Libya */
+    T( 1453,  1460),   /* Egipto         Egypt */
+    T( 1466,  1476),   /* Sudafrica      South Africa */
+    T( 1489,  1500),   /* Cabo Verde     Cape Verde */
+    T( 1511,  1511),   /* Madeira        Madeira */
+    T( 1519,  1525),   /* Kenia          Kenya */
+    T( 1531,  1531),   /* Tanzania       Tanzania */
+    T( 1540,  1540),   /* Zambia         Zambia */
+    T( 1547,  1556),   /* Zimbabue       Zimbabwe */
+    T( 1565,  1565),   /* Gabon          Gabon */
+    T( 1571,  1584),   /* Costa Marfil   Ivory Coast */
+    T( 1596,  1596),   /* Ghana          Ghana */
+    T( 1602,  1602),   /* Nigeria        Nigeria */
+    T( 1610,  1610),   /* Senegal        Senegal */
+    T( 1618,  1627),   /* Mauricio       Mauritius */
+    T( 1637,  1637),   /* Reunion        Reunion */
+    T( 1645,  1645),   /* Madagascar     Madagascar */
+    T( 1656,  1662),   /* Japon          Japan */
+    T( 1668,  1668),   /* China          China */
+    T( 1674,  1674),   /* Taiwan         Taiwan */
+    T( 1681,  1691),   /* Corea Sur      South Korea */
+    T( 1703,  1703),   /* India          India */
+    T( 1709,  1718),   /* Singapur       Singapore */
+    T( 1728,  1738),   /* Tailandia      Thailand */
+    T( 1747,  1755),   /* Malasia        Malaysia */
+    T( 1764,  1764),   /* Indonesia      Indonesia */
+    T( 1774,  1784),   /* Filipinas      Philippines */
+    T( 1796,  1796),   /* Australia      Australia */
+    T( 1806,  1820),   /* Nueva Zelanda  New Zealand */
+    T( 1832,  1832),   /* Israel         Israel */
+    T( 1839,  1839),   /* Oman           Oman */
+    T( 1844,  1853),   /* Emiratos       UAE */
+    T( 1857,  1857),   /* Qatar          Qatar */
+    T( 1863,  1870),   /* Barein         Bahrain */
+    T( 1878,  1891),   /* Arabia Saudi   Saudi Arabia */
+    T( 1904,  1904),   /* Kuwait         Kuwait */
+    T( 1911,  1916),   /* Irak           Iraq */
+    T( 1921,  1921),   /* Iran           Iran */
+    T( 1926,  1926),   /* Pakistan       Pakistan */
+    T( 1935,  1945),   /* Banglades      Bangladesh */
+    T( 1956,  1956),   /* Laos           Laos */
+    T( 1961,  1969),   /* Camboya        Cambodia */
+    T( 1978,  1978),   /* Vietnam        Vietnam */
+    T( 1986,  1986),   /* Mongolia       Mongolia */
+    T( 1995,  1995),   /* Guam           Guam */
+    T( 2000,  2013),   /* N. Caledonia   New Caledonia */
+    T( 2027,  2041),   /* Polinesia Fr.  Fr. Polynesia */
+    T( 2055,  2067),   /* Groenlandia    Greenland */
+    T( 2077,  2088),   /* Pantelaria     Pantelleria */
 };
 
 /* El nombre del pais `i` en el idioma puesto. */

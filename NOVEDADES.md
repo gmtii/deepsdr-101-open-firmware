@@ -18,6 +18,40 @@ ordered by date, does not spare the detail, and is not published.
 
 ---
 
+## V6.98 · 2026-12-10
+
+### Qué cambia
+
+- **La imagen inglesa enseñaba los 153 países en castellano.** Croacia,
+  Alemania, Japón… en vez de Croatia, Germany, Japan. La tabla de nombres
+  sí llevaba los dos idiomas; lo que fallaba era el índice.
+- **Sólo afecta a `UPD_EN.BIN`.** La española y la rusa ya leían la columna
+  que les toca y salen igual que antes.
+- Lo encontró un usuario del proyecto compilando con herramientas más
+  nuevas: el compilador llevaba avisando 153 veces, una por país, y el
+  aviso no rompía nada, así que nadie lo leía.
+- `tools/idioma_check.py` pasa a exigir que toda tabla de dos idiomas
+  escriba sus filas con `T(es, en)`, que es lo que faltaba aquí.
+- Y `tools/compila_elfmon.sh` explica al fallar qué carpeta le falta y que
+  `Mod/ELFMON.BIN` ya va hecho en el repositorio.
+
+### What's new
+
+- **The English image was showing all 153 countries in Spanish.** Croacia,
+  Alemania, Japón… instead of Croatia, Germany, Japan. The name table did
+  carry both languages; what failed was the index.
+- **Only `UPD_EN.BIN` is affected.** The Spanish and Russian images were
+  already reading the column that is theirs and come out as before.
+- A project user found it building with newer tools: the compiler had been
+  warning 153 times, once per country, and the warning broke nothing, so
+  nobody read it.
+- `tools/idioma_check.py` now requires every two-language table to write
+  its rows with `T(es, en)`, which is what was missing here.
+- And `tools/compila_elfmon.sh` explains on failure which folder it needs,
+  and that `Mod/ELFMON.BIN` already ships built in the repository.
+
+---
+
 ## V6.97 · 2026-12-10
 
 ### Qué cambia

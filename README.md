@@ -13,16 +13,16 @@ repositorio se tomó midiendo y no a ojo.
 > grabar este firmware y volver al firmware original en cualquier momento.
 > No secuestramos ni bloqueamos ningún dispositivo.**
 
-`V6.97` · cargador `v2.20` · **tres idiomas, dos chips**:
+`V6.98` · cargador `v2.20` · **tres idiomas, dos chips**:
 **cuatro imágenes: un chip por carpeta, un idioma por fichero.** Copia la
 de tu chip y tu idioma al pincho **sin renombrarla** y reinicia:
 
-`450/UPD_ES.BIN` 487,200 B CRC `B9A057F8` ·
-`450/UPD_EN.BIN` 486,528 B CRC `72950978` ·
-`450/UPD_RU.BIN` 490,788 B CRC `9C908D40` (GD32F450VET6, 512 kB) ·
-`470/UPD_ES.BIN` 487,216 B CRC `36D0ECFF` ·
-`470/UPD_EN.BIN` 486,552 B CRC `76E42B59` ·
-`470/UPD_RU.BIN` 493,192 B CRC `BFC055E8` (GD32F470VGT6, 1024 kB) ·
+`450/UPD_ES.BIN` 487,200 B CRC `008ABBEF` ·
+`450/UPD_EN.BIN` 486,528 B CRC `D7DE18CE` ·
+`450/UPD_RU.BIN` 490,788 B CRC `6A822C84` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 487,216 B CRC `3F8B70A6` ·
+`470/UPD_EN.BIN` 486,552 B CRC `78BC6623` ·
+`470/UPD_RU.BIN` 493,192 B CRC `BCF6BE07` (GD32F470VGT6, 1024 kB) ·
 **325 comprobaciones en verde, 0 fallos** (`make comprueba`)
 
 🇬🇧 [English below](#deepsdr-101--open-firmware) · 📘
@@ -465,7 +465,7 @@ comprobar.
 ## Estado
 
 ```
-  VERSION V6.97          CARGADOR v2.20
+  VERSION V6.98          CARGADOR v2.20
   update.bin  +  update_470.bin      <- 450VET6 (512 kB)  /  470VGT6 (1024 kB)
   customboot.bin  +  customboot_470.bin                   BD.BIN
   ZONA ALTA  671.744 de  847.872   libre 176.128  (294.909 aviones,
@@ -551,17 +551,17 @@ in this repository was made by measuring rather than by eye.
 > It is also entirely reversible: anyone can flash this firmware and go back
 > to the original one at any time. We do not hold or lock any device.**
 
-`V6.97` · bootloader `v2.20` · **three languages, two chips**:
+`V6.98` · bootloader `v2.20` · **three languages, two chips**:
 **four images: one folder per chip, one file per language.** Copy the one
 for your chip and your language to the stick **without renaming it** and
 reboot:
 
-`450/UPD_ES.BIN` 487,200 B CRC `B9A057F8` ·
-`450/UPD_EN.BIN` 486,528 B CRC `72950978` ·
-`450/UPD_RU.BIN` 490,788 B CRC `9C908D40` (GD32F450VET6, 512 kB) ·
-`470/UPD_ES.BIN` 487,216 B CRC `36D0ECFF` ·
-`470/UPD_EN.BIN` 486,552 B CRC `76E42B59` ·
-`470/UPD_RU.BIN` 493,192 B CRC `BFC055E8` (GD32F470VGT6, 1024 kB) ·
+`450/UPD_ES.BIN` 487,200 B CRC `008ABBEF` ·
+`450/UPD_EN.BIN` 486,528 B CRC `D7DE18CE` ·
+`450/UPD_RU.BIN` 490,788 B CRC `6A822C84` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 487,216 B CRC `3F8B70A6` ·
+`470/UPD_EN.BIN` 486,552 B CRC `78BC6623` ·
+`470/UPD_RU.BIN` 493,192 B CRC `BCF6BE07` (GD32F470VGT6, 1024 kB) ·
 **325 checks green, 0 failures** (`make comprueba`)
 
 📘 [User manual (PDF, ES + EN)](DeepSDR_Reload_Manual-ES-EN.pdf)

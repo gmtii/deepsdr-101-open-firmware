@@ -47,7 +47,21 @@ SALIDA=${2:-Mod/ELFMON.BIN}
 FWMIN=${FWMIN:-677}
 
 if [ -z "$ARBOL" ] || [ ! -f "$ARBOL/GD32F450VE_RAM_MODULE.ld" ]; then
-    echo "uso: $0 <arbol monitor con GD32F450VE_RAM_MODULE.ld> [salida.BIN]" >&2
+    cat >&2 <<'FIN'
+uso: tools/compila_elfmon.sh <arbol monitor> [salida.BIN]
+
+El <arbol monitor> es la carpeta "monitor/" del paquete R7-M1, y NO esta
+en este repositorio: son miles de ficheros con su propia procedencia y no
+son nuestros para redistribuirlos. Esto no los copia: los compila donde
+esten y deja el .BIN aqui.
+
+Se reconoce porque dentro tiene GD32F450VE_RAM_MODULE.ld.
+
+Y LO NORMAL ES NO NECESITAR ESTO. Mod/ELFMON.BIN ya va en el repositorio,
+ya empaquetado y probado, y vale para cualquier firmware de la 6.77 en
+adelante: un modulo no se recompila en cada version. Esto solo hace falta
+si quieres rehacerlo desde su fuente.
+FIN
     exit 2
 fi
 AQUI=$(cd -- "$(dirname -- "$0")/.." && pwd)

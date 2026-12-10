@@ -27,6 +27,18 @@ QUE EXIGE
   2. IDIOMA_N, IDIOMA_ES e IDIOMA_EN se definen SOLO en idioma.h: si otro
      fichero los redefine, las tablas de un sitio y las de otro dejan de
      tener el mismo tamaño y eso no lo avisa nadie.
+  3. Toda tabla declarada [IDIOMA_N] escribe sus filas con T(es, en), y no
+     con dos valores sueltos entre llaves.
+
+     ANADIDO EL 10/12/2026, Y NO DE ADORNO. k_pais_off[][IDIOMA_N] de
+     dxcc.c llevaba 153 filas escritas `{ espanol, ingles }`. Con un
+     idioma por imagen IDIOMA_N vale 1, asi que el compilador tiraba el
+     segundo numero y las dos imagenes se quedaban con el primero: la
+     inglesa enseñaba los 153 paises en castellano. El compilador lo
+     avisaba 153 veces -"excess elements in array initializer"- y el aviso
+     no rompia nada, asi que se perdia entre las lineas del make. Lo
+     encontro un usuario del proyecto compilando con herramientas mas
+     nuevas.
 
 LO QUE NO PUEDE HACER
 ---------------------
@@ -38,6 +50,10 @@ import re
 import sys
 
 CMP = re.compile(r'idioma\s*\(\s*\)\s*(?:==|!=)\s*IDIOMA_(?:ES|EN)')
+# Una tabla de dos idiomas: `tipo nombre[][IDIOMA_N] ... = {`
+TABLA = re.compile(r'\[\s*\]\s*\[\s*IDIOMA_N\s*\]')
+# Una fila escrita a mano: abre llave, dos cosas separadas por coma, cierra.
+FILA = re.compile(r'^\s*\{[^{}]*,[^{}]*\}\s*,')
 DEF = re.compile(r'(?m)^\s*#\s*define\s+(IDIOMA_(?:N|ES|EN))\b')
 LIBRES = ('idioma.h', 'idioma.c')
 
@@ -68,6 +84,19 @@ def main():
             for m in DEF.finditer(txt):
                 mal.append('%s  redefine %s' % (ruta, m.group(1)))
 
+            # Las filas de una tabla [IDIOMA_N], hasta el `};` que la cierra.
+            lineas = txt.splitlines()
+            dentro = False
+            for i, l in enumerate(lineas, 1):
+                if dentro:
+                    if l.startswith('};'):
+                        dentro = False
+                    elif FILA.match(l):
+                        mal.append('%s:%d  fila a mano en una tabla '
+                                   '[IDIOMA_N]: usa T(es, en)' % (ruta, i))
+                elif TABLA.search(l) and l.rstrip().endswith('{'):
+                    dentro = True
+
     print('  %d ficheros mirados' % n)
     if mal:
         for x in mal:
@@ -76,7 +105,8 @@ def main():
         print('  asi que esa comparacion es siempre cierta y la imagen')
         print('  espanola enseñaria ingles. Usa PAR_IDIOMA(es, en).')
         return 1
-    print('  nadie compara el idioma a mano ni redefine sus constantes  ok')
+    print('  nadie compara el idioma a mano, ni redefine sus constantes,')
+    print('  ni escribe a mano una fila de una tabla de dos idiomas  ok')
     return 0
 
 
