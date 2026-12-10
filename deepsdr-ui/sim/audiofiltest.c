@@ -130,7 +130,7 @@ int main(void)
     printf("    (un signo cambiado en a1/a2 no suena raro: se va a infinito)\n");
     {
         static const float k_lo[] = { 0.0f, 50.0f, 300.0f, 1000.0f, 5000.0f };
-        static const float k_hi[] = { 200.0f, 300.0f, 1200.0f, 3000.0f, 6000.0f, 90000.0f };
+        static const float k_hi[] = { 200.0f, 300.0f, 1200.0f, 3000.0f, 6000.0f, 9900.0f, 90000.0f };
         unsigned a, b;
         int todos = 1;
         for (f = 0; f < 2; f++) {

@@ -9,7 +9,7 @@ static const char *const k_aj_pag_nombres[AJ_TABLA_PAGINAS][AJ_TABLA_IDIOMAS] = 
     { "Equipo", "Device" },
 };
 
-#define AJ_TABLA_N 44
+#define AJ_TABLA_N 45
 static const struct { const char *nombre[AJ_TABLA_IDIOMAS]; int pagina; }
 k_aj_tabla[AJ_TABLA_N] = {
     { { "AGC", "AGC" }, 0 },
@@ -38,6 +38,7 @@ k_aj_tabla[AJ_TABLA_N] = {
     { { "Puente", "Bridge" }, 2 },
     { { "Cascada", "Waterfall" }, 2 },
     { { "NCO", "NCO" }, 2 },
+    { { "Filtro RF", "RF filter" }, 2 },
     { { "Altavoz", "Speaker" }, 4 },
     { { "Muestreo", "Sampling" }, 4 },
     { { "Filtro FM", "FM filter" }, 4 },

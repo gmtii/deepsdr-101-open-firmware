@@ -288,25 +288,50 @@ int main(int argc, char **argv)
          * que hace la radio, y comprueba las dos cosas: que el fichero sigue
          * diciendo lo que decia, y que la conversion usa el huso.
          */
-        printf("      el fichero dice: reloj menos %d horas\n",
-               (int)emisoras_horas_utc());
-        exige(emisoras_horas_utc() == 2, "el desfase viene del fichero");
-        hora_huso_pon((int16_t)emisoras_horas_utc() * 60);
-        exige(hora_huso() == 120, "y entra como huso de arranque en frio");
+        /*
+         * *** Y EL DESFASE NO SE ESCRIBE AQUI - 30/11/2026. ***
+         *
+         * Esto exigia un 2 y lo repetia en SEIS sitios: 2, 120, 10:00,
+         * 22:30, 22:00 y 21:59. El 2 es el huso de verano, y la temporada
+         * cambia DOS VECES AL ANO: al pasar las listas a la B26 -y el
+         * make a su horas_utc 1- el banco se puso rojo entero, no porque
+         * la conversion estuviera mal sino porque estaba escrita la
+         * respuesta de la otra temporada.
+         *
+         * Un banco que hay que reescribir cada seis meses se acaba
+         * reescribiendo a lo bruto, y ese dia deja de medir. Asi que lee
+         * el desfase del fichero -que es lo que hace la radio- y calcula
+         * lo que TIENE que salir. Lo que se mide sigue siendo lo mismo y
+         * es lo unico que importa: que la resta CAMBIE EL DIA cuando toca.
+         */
+        int h = (int)emisoras_horas_utc();
+        char tx[96];
+
+        printf("      el fichero dice: reloj menos %d horas\n", h);
+        /* El propio banco solo sabe hacer esta cuenta si el desfase es de
+         * una zona al este de Greenwich y de menos de medio dia; fuera de
+         * ahi los casos de abajo habria que pensarlos otra vez. */
+        exige(h >= 1 && h <= 12, "el desfase del fichero es utilizable");
+        hora_huso_pon((int16_t)h * 60);
+        sprintf(tx, "y entra como huso de arranque en frio (%d min)", h * 60);
+        exige(hora_huso() == h * 60, tx);
 
         emisoras_utc(12 * 60U, 2U, &m, &d);
-        exige(m == 10U * 60U && d == 2U, "las 12:00 del miercoles -> 10:00 del miercoles");
+        sprintf(tx, "las 12:00 del miercoles -> %02d:00 del miercoles", 12 - h);
+        exige(m == (uint16_t)((12 - h) * 60) && d == 2U, tx);
 
         emisoras_utc(30U, 0U, &m, &d);
-        exige(m == 22U * 60U + 30U && d == 6U,
-              "las 00:30 del LUNES -> 22:30 del DOMINGO");
+        sprintf(tx, "las 00:30 del LUNES -> %02d:30 del DOMINGO", 24 - h);
+        exige(m == (uint16_t)((24 - h) * 60 + 30) && d == 6U, tx);
 
         emisoras_utc(0U, 0U, &m, &d);
-        exige(m == 22U * 60U && d == 6U, "medianoche del lunes -> 22:00 del domingo");
+        sprintf(tx, "medianoche del lunes -> %02d:00 del domingo", 24 - h);
+        exige(m == (uint16_t)((24 - h) * 60) && d == 6U, tx);
 
         emisoras_utc(23U * 60U + 59U, 6U, &m, &d);
-        exige(m == 21U * 60U + 59U && d == 6U,
-              "las 23:59 del domingo se queda en domingo");
+        sprintf(tx, "las 23:59 del domingo -> %02d:59, y se queda en domingo",
+                23 - h);
+        exige(m == (uint16_t)((23 - h) * 60 + 59) && d == 6U, tx);
 
         /*
          * Y CON OTRO HUSO SALE OTRA COSA, que es lo unico que demuestra que
@@ -317,7 +342,7 @@ int main(int argc, char **argv)
         emisoras_utc(30U, 0U, &m, &d);
         exige(m == 18U * 60U + 45U && d == 6U,
               "*** con el huso en +5:45, las 00:30 del lunes son las 18:45 del domingo ***");
-        hora_huso_mide((int16_t)emisoras_horas_utc() * 60);
+        hora_huso_mide((int16_t)h * 60);
     }
 
     printf("\n  las cadenas, recortadas a lo que cabe\n");

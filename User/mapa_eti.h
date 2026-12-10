@@ -127,7 +127,32 @@ typedef struct {
      * pais equivocado con cara de dato es peor que ningun pais.
      */
     uint8_t  avion;
+
+    /*
+     * LO QUE LA LISTA SABE Y LA FICHA NO SABIA - 06/12/2026, pedido por
+     * el usuario con la foto de otra version delante.
+     *
+     * La linea de FT8 trae seis datos y la ficha del mapa solo usaba
+     * tres. Estos dos son los que faltaban:
+     *
+     *   hz      la frecuencia DE AUDIO del mensaje dentro de la ranura,
+     *           0..3000 y pico. Es lo que se mira para saber si dos
+     *           estaciones se estan pisando.
+     *   dt_x10  el desfase de reloj en DECIMAS de segundo, con signo. La
+     *           lista lo escribe como "+0,3"; aqui va por diez para no
+     *           meter un float en una estructura que se copia por cada
+     *           punto del mapa.
+     *
+     * Los dos valen MAPA_ETI_SIN_DATO cuando el modo no los sabe, que es
+     * todo lo que no sea FT8. Un cero seria un dato: "esta en 0 Hz" y
+     * "no se sabe" no son lo mismo.
+     */
+    uint16_t hz;
+    int16_t  dt_x10;
 } mapa_eti_dx_t;
+
+/* Lo que vale `hz` o `dt_x10` cuando ese modo no lo sabe. */
+#define MAPA_ETI_SIN_DATO 0x7FFF
 
 /*
  * EL CICLO DE UN FOTOGRAMA, y el orden importa:
@@ -183,6 +208,14 @@ uint8_t mapa_eti_texto(char *buf, uint8_t tope, uint16_t ahora);
  * cuenta que usa el dibujo. Para el banco: ver sim/mapa_eti.c. */
 int16_t mapa_eti_ficha_hueco_dbg(void);
 
+/*
+ * El corte de la ficha en sus tres renglones, para el banco. Trabaja
+ * SOBRE `buf` -mete ceros en los separadores-, asi que lo que devuelve
+ * apunta dentro de el. El primero es el propio `buf`.
+ */
+void mapa_eti_ficha_parte_dbg(char *buf, int16_t tw,
+                              const char **l2, const char **l3);
+
 /* La caja de la chapa de la etiqueta i, tal y como quedo colocada, y el
  * indicativo que lleva. Para el banco, que comprueba que dos estaciones
  * del MISMO cuadrado acaban con sus chapas en sitios distintos. */
@@ -206,5 +239,15 @@ const char *mapa_eti_call_dbg(uint8_t i);
 uint8_t mapa_eti_toca(int16_t x, int16_t y);
 const char *mapa_eti_sel(void);
 void    mapa_eti_suelta(void);
+
+/*
+ * El rumbo desde el QTH propio hasta un localizador cualquiera: los
+ * kilometros por el circulo maximo y el azimut en grados.
+ *
+ * Devuelve 0 si no hay QTH puesto o el localizador no se entiende, y
+ * entonces no toca ni `km` ni `az`. La pantalla de balizas lo usa para
+ * decir hacia donde y a cuanto esta la que esta emitiendo.
+ */
+uint8_t mapa_eti_rumbo(const char *loc, uint16_t *km, int16_t *az);
 
 #endif /* MAPA_ETI_H */

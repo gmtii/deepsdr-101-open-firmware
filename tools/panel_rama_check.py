@@ -25,16 +25,36 @@ regenera este fichero de oro Y se escribe por que en CAMBIOS.
 import re, sys
 
 def del_header(ruta):
-    """Los pasos de boot/panel_rama_b_v22.h, en el mismo formato que el oro."""
+    """
+    Los pasos de boot/panel_rama_b_v22.h, EXPANDIDOS, en el formato del oro.
+
+    Desde el 16/11/2026 esa tabla esta comprimida por rachas -una racha es
+    el comando del primer paso y cuantos vienen detras subiendo de uno en
+    uno, con los datos en k_rama_B_dat[]-, que es lo que hizo bajar el
+    cargador de 32 bytes libres a 928. Aqui se vuelve a desplegar paso a
+    paso para comparar con el oro, asi que lo que se compara sigue siendo
+    LO QUE SALE AL BUS y no como esta guardado.
+    """
     s = open(ruta, encoding='utf-8').read()
+
+    ini = s.index('static const uint8_t k_rama_B_dat[] = {')
+    fin = s.index('\n};', ini)
+    dat = [int(x, 16) for x in re.findall(r'0x([0-9A-Fa-f]{2})', s[ini:fin])]
+
     ini = s.index('static const paso_v22_t k_rama_B_v22[] = {')
     fin = s.index('\n};', ini)
     out = []
-    for cmd, dat, tipo in re.findall(r'\{0x([0-9A-F]{4}), 0x([0-9A-F]{2}), (\d)\}', s[ini:fin]):
-        t = int(tipo)
-        if t == 0:   out.append('w %s %s' % (cmd, dat))
-        elif t == 1: out.append('w %s -' % cmd)
-        else:        out.append('ms %d' % int(dat, 16))
+    for cmd, idx, n, tipo in re.findall(
+            r'\{\s*0x([0-9A-Fa-f]{4})\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d)\s*\}',
+            s[ini:fin]):
+        c, i, k, t = int(cmd, 16), int(idx), int(n), int(tipo)
+        if t == 0:
+            for j in range(k):
+                out.append('w %04X %02X' % (c + j, dat[i + j]))
+        elif t == 1:
+            out.append('w %04X -' % c)
+        else:
+            out.append('ms %d' % k)
     return out
 
 

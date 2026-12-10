@@ -945,6 +945,188 @@ static const gfx2_glyph_t *glyph_for(const gfx2_font_t *f, uint16_t cp)
     return &f->glyphs[0];
 }
 
+#ifdef IDIOMA_RU_GLIFOS
+
+/*
+ * ======================================================================
+ * LAS LETRAS CIRILICAS - 10/12/2026
+ * ======================================================================
+ *
+ * SOLO ENTRAN EN LA IMAGEN RUSA. En la espanola y en la inglesa este
+ * bloque no existe -ni los glifos ni el codigo que los busca-, asi que
+ * esas dos salen byte a byte como antes. Lo comprueba
+ * tools/ru_identicas_check.py.
+ *
+ * DE DONDE SALE: del arbol del colaborador, que lo genero de la MISMA
+ * DejaVu Sans Condensed de la que salen nuestras cuatro tipografias de
+ * interfaz. No es una fuente nueva ni una licencia nueva: es el tramo
+ * cirilico de la que ya llevamos. Ver User/font_ru_matched.h.
+ *
+ * POR QUE OCUPA TAN POCO -5.529 bytes las cuatro fuentes-: los glifos
+ * van a 2 bits por pixel con la tinta recortada y un diccionario
+ * empaquetado por fuente, y las letras cuyo dibujo es IDENTICO al de una
+ * latina -A, E, O, T, M...- no se guardan dos veces: ru_map las manda a
+ * la latina de siempre.
+ *
+ * LOS TRES PERFILES. RU_FONT_PROFILE 3 lleva las cuatro fuentes con sus
+ * propios glifos; 2 saca la negrita de 14 escalando la de 18; 1 escala
+ * tambien la redonda de 14. Menos bytes y peor dibujo. Por omision, 3.
+ *
+ * LOS CUATRO #include DE FUENTE SON DE AQUI: este fichero no los
+ * necesitaba -dibuja la fuente que le pasen- y los necesita ahora porque
+ * hay que saber CUAL es para elegir su juego de cirilico.
+ */
+#include "font_ui_11.h"
+#include "font_ui_14.h"
+#include "font_ui_14b.h"
+#include "font_ui_18b.h"
+#include "font_ru_matched.h"
+#include "font_ui_11.h"
+#include "font_ui_14.h"
+#include "font_ui_14b.h"
+#include "font_ui_18b.h"
+#include "font_ru_matched.h"
+
+typedef struct {
+    const uint8_t (*meta)[5];
+    const uint8_t *dict, *bits;
+    unsigned ascent;
+} ru_face_t;
+#define RU_FACE(n,a) {ru_meta_##n, ru_dict_##n, ru_bits_##n, a}
+static const ru_face_t ru_face11 = RU_FACE(11,11);
+#if RU_FONT_PROFILE >= 2
+static const ru_face_t ru_face14 = RU_FACE(14,14);
+#endif
+#if RU_FONT_PROFILE >= 3
+static const ru_face_t ru_face14b = RU_FACE(14b,14);
+#endif
+static const ru_face_t ru_face18b = RU_FACE(18b,18);
+
+/* Cyrillic letters with identical outlines reuse the original Latin glyph. */
+static int16_t ru_index(uint16_t cp)
+{
+    if (cp >= 0x410U && cp <= 0x44FU) return ru_map[cp - 0x410U];
+    if (cp == 0x401U) return ru_map[64];
+    if (cp == 0x451U) return ru_map[65];
+    return -1;
+}
+
+static const gfx2_font_t *ru_ui_font(const gfx2_font_t *f)
+{
+    if (f == &font_ui_11 || f == &font_ui_14 || f == &font_ui_14b || f == &font_ui_18b) return f;
+    return &font_ui_18b; /* numeric/special fonts have no Cyrillic alphabet */
+}
+
+static const ru_face_t *ru_face(const gfx2_font_t *f)
+{
+    if (f == &font_ui_11) return &ru_face11;
+    if (f == &font_ui_14) {
+#if RU_FONT_PROFILE >= 2
+        return &ru_face14;
+#else
+        return &ru_face11;
+#endif
+    }
+#if RU_FONT_PROFILE >= 3
+    if (f == &font_ui_14b) return &ru_face14b;
+#endif
+    return &ru_face18b;
+}
+
+#if RU_FONT_PROFILE < 3
+static int16_t ru_scale(int v, unsigned ascent, unsigned base)
+{
+    if (v < 0) return (int16_t)-(int)((-v * ascent + base / 2U) / base);
+    return (int16_t)((v * ascent + base / 2U) / base);
+}
+
+#endif
+
+static uint8_t advance_for(const gfx2_font_t *f, uint16_t cp)
+{
+    int16_t i = ru_index(cp);
+    if (i < 0) return glyph_for(f, cp)->adv;
+    f = ru_ui_font(f);
+    if (i >= 128) return glyph_for(f, (uint16_t)(i - 128))->adv;
+    const ru_face_t *face = ru_face(f);
+    const uint8_t *g = face->meta[i];
+    unsigned adv = (g[3] >> 7) | ((unsigned)g[4] << 1);
+    #if RU_FONT_PROFILE >= 3
+    return (uint8_t)adv;
+#else
+    return (uint8_t)ru_scale((int)adv, f->ascent, face->ascent);
+#endif
+}
+
+static inline unsigned ru_cov(const uint8_t *bm, unsigned k)
+{
+    return (bm[k >> 2] >> ((k & 3U) * 2U)) & 3U;
+}
+
+static int16_t ru_draw(gfx2_surf_t *s, int16_t x, int16_t y,
+                       const gfx2_font_t *f, gfx2_rgba_t c, int16_t i)
+{
+    const ru_face_t *face = ru_face(f);
+    const uint8_t *g = face->meta[i];
+    unsigned meta = g[2] | ((unsigned)g[3] << 8) | ((unsigned)g[4] << 16);
+    unsigned sw = meta & 31U, sh = (meta >> 5) & 31U;
+    int bx = (meta >> 10) & 1U, by = (int)((meta >> 11) & 15U) - 1;
+#if RU_FONT_PROFILE >= 3
+    int16_t a = (int16_t)(meta >> 15), w = (int16_t)sw, h = (int16_t)sh;
+    int16_t top = (int16_t)(y + by);
+    x = (int16_t)(x + bx);
+#else
+    int16_t a = ru_scale((int)(meta >> 15), f->ascent, face->ascent);
+    int16_t top = (int16_t)(y + ru_scale(by, f->ascent, face->ascent));
+    int16_t h = (int16_t)(y + ru_scale(by + (int)sh, f->ascent, face->ascent) - top);
+    int16_t w = ru_scale((int)sw, f->ascent, face->ascent);
+    x = (int16_t)(x + ru_scale(bx, f->ascent, face->ascent));
+#endif
+    if (!gfx2_band_hits(s, top, h) || x + w <= s->x || x >= s->x + s->w || w <= 0 || h <= 0) return a;
+    /* Expand one glyph only, after clipping. Prefix 0 = 4-bit dictionary
+     * index; prefix 1 = literal 8-bit byte. No heap or persistent RAM. */
+    uint8_t bm[128];
+    unsigned n = (sw * sh + 3U) / 4U, pos = g[0] | ((unsigned)g[1] << 8);
+    if (n > sizeof bm) return a;
+    for (unsigned j = 0; j < n; ++j) {
+        unsigned b = (face->bits[pos >> 3] | ((unsigned)face->bits[(pos >> 3) + 1U] << 8)) >> (pos & 7U);
+        if (b & 1U) { bm[j] = (uint8_t)(b >> 1); pos += 9U; }
+        else { bm[j] = face->dict[(b >> 1) & 15U]; pos += 5U; }
+    }
+    for (int16_t yy = 0; yy < h; ++yy) {
+        if (top + yy < s->y || top + yy >= s->y + s->h) continue;
+        #if RU_FONT_PROFILE < 3
+        if (sw == (unsigned)w && sh == (unsigned)h) {
+        #endif
+            for (int16_t xx = 0; xx < w; ++xx) {
+                unsigned cov = ru_cov(bm, (unsigned)yy * sw + (unsigned)xx);
+                if (cov) px_blend(s, (int16_t)(x + xx), (int16_t)(top + yy), c, (uint16_t)(cov * 85U));
+            }
+        #if RU_FONT_PROFILE < 3
+        } else {
+            unsigned r0 = ((4U * yy + 1U) * sh / (4U * h)) * sw;
+            unsigned r1 = ((4U * yy + 3U) * sh / (4U * h)) * sw;
+            for (int16_t xx = 0; xx < w; ++xx) {
+                unsigned c0 = (4U * xx + 1U) * sw / (4U * w);
+                unsigned c1 = (4U * xx + 3U) * sw / (4U * w);
+                unsigned sum = ru_cov(bm, r0 + c0) + ru_cov(bm, r0 + c1)
+                             + ru_cov(bm, r1 + c0) + ru_cov(bm, r1 + c1);
+                if (sum) px_blend(s, (int16_t)(x + xx), (int16_t)(top + yy), c, (uint16_t)((sum * 85U + 2U) / 4U));
+            }
+        }
+        #endif
+    }
+    return a;
+}
+
+#else
+
+/* Sin cirilico, el avance de un caracter es el de su glifo y ya
+ * esta. Macro y no funcion para que no quede ni la llamada. */
+#define advance_for(f, cp)  (glyph_for((f), (cp))->adv)
+
+#endif /* IDIOMA_RU_GLIFOS */
+
 /* Decodifica UTF-8 de 1, 2 y 3 bytes. */
 static const char *next_cp(const char *p, uint16_t *cp)
 {
@@ -995,7 +1177,7 @@ int16_t gfx2_text_w(const char *str, const gfx2_font_t *f)
     if (str == 0) { return 0; }
     while (*str) {
         str = next_cp(str, &cp);
-        wsum = (int16_t)(wsum + glyph_for(f, cp)->adv);
+        wsum = (int16_t)(wsum + advance_for(f, cp));
     }
     return wsum;
 }
@@ -1021,7 +1203,7 @@ uint8_t gfx2_text_cabe(const char *str, const gfx2_font_t *f, int16_t tope,
 
     while (*str != '\0') {
         const char *sig = next_cp(str, &cp);
-        int16_t aw = glyph_for(f, cp)->adv;
+        int16_t aw = advance_for(f, cp);
 
         if ((int16_t)(w + aw) > tope) { break; }
         w = (int16_t)(w + aw);
@@ -1068,8 +1250,31 @@ uint8_t gfx2_text_cabe(const char *str, const gfx2_font_t *f, int16_t tope,
 static int16_t gfx2_text_uno(gfx2_surf_t *s, int16_t cx, int16_t y,
                              uint16_t cp, const gfx2_font_t *f, gfx2_rgba_t c)
 {
-    const gfx2_glyph_t *g = glyph_for(f, cp);
+    const gfx2_glyph_t *g;
     int16_t gy, gx;
+
+#ifdef IDIOMA_RU_GLIFOS
+    /*
+     * LAS CIRILICAS SE DIBUJAN POR OTRO CAMINO, y es lo primero que se
+     * mira: sus glifos no estan en la tabla de la fuente -van aparte, a
+     * 2 bpp- asi que glyph_for() devolveria el espacio y la pantalla
+     * saldria en blanco sin que nada fallara.
+     *
+     * Las que tienen el MISMO dibujo que una latina -ru_map las marca con
+     * el bit alto- caen al camino de siempre con el codigo de la latina.
+     */
+    {
+        int16_t ri = ru_index(cp);
+
+        if (ri >= 0) {
+            f = ru_ui_font(f);
+            if (ri < 128) { return ru_draw(s, cx, y, f, c, ri); }
+            cp = (uint16_t)(ri - 128);
+        }
+    }
+#endif
+
+    g = glyph_for(f, cp);
 
     if ((int16_t)(cx + g->bx + g->w) <= s->x
         || (int16_t)(cx + g->bx) >= (int16_t)(s->x + s->w)) {
@@ -1218,11 +1423,11 @@ void gfx2_text_in(gfx2_surf_t *s, int16_t x, int16_t y, int16_t w,
 
         while (*str) {
             const char *sig = next_cp(str, &cp);
-            const gfx2_glyph_t *g = glyph_for(f, cp);
+            uint8_t adv = advance_for(f, cp);
 
-            if ((int16_t)(cx + g->adv) > (int16_t)(x + w)) { break; }
+            if ((int16_t)(cx + adv) > (int16_t)(x + w)) { break; }
             (void)gfx2_text_uno(s, cx, y, cp, f, c);
-            cx = (int16_t)(cx + g->adv);
+            cx = (int16_t)(cx + adv);
             str = sig;
         }
         return;

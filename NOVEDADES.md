@@ -18,6 +18,1352 @@ ordered by date, does not spare the detail, and is not published.
 
 ---
 
+## V6.97 · 2026-12-10
+
+### Qué cambia
+
+- **Vuelve el botón «APRS 70», 432,500 MHz.** Se quitó el 21 de noviembre
+  porque el dial se paraba en 180 MHz y el botón llevaba a otro sitio sin
+  decirlo. Desde la V6.83 el dial llega a 480 MHz por el tercer armónico
+  del oscilador, así que ya lleva donde dice.
+- **Que el dial llegue no quiere decir que se oiga.** Ahí arriba se recibe
+  9,5 dB más sordo, el banco de filtros de entrada no cubre ese tramo y el
+  fundamental del oscilador entra más fuerte que la señal. Sin antena
+  medida, eso sigue sin saberse.
+- Deja de ser cierto que los digipetidores de 9.600 de 436 MHz estén fuera
+  del margen: entran por la banda «70 cm», con el modo APRS9K6.
+- Son 53 bandas y la pestaña VHF/UHF pasa a tener 11.
+- **El armónico empieza donde cruza el MEZCLADOR, no donde cruza el dial.**
+  Entre 180,000 y 180,024 MHz la radio se subía al tercer armónico para
+  mezclar por debajo de 180, o sea pagaba 9,5 dB en una franja de 24 kHz a
+  la que el oscilador llega de frente. Son los 24 kHz del desplazamiento
+  de la intermedia; en FM ancha, que va centrada, no había franja.
+- **El corte de arriba del audio llega a 9.900 Hz**, en pasos de 50 Hz como
+  siempre. Antes se paraba en 6.000.
+- **Y en AM el filtro de canal se abre a 12 kHz cuando el corte pasa de
+  6.000**, porque si no el mando subiría el número y no subiría lo que se
+  oye: el canal cortaba a 4 kHz y a 9.900 dejaba pasar 32 dB menos. Sólo
+  en AM, y nunca con una emisora horaria en marcha —DCF77, MSF, WWV y
+  BPM—, que lo que necesitan es poco ruido y no más ancho.
+
+### What's new
+
+- **The «APRS 70» button is back, 432.500 MHz.** It was removed on 21
+  November because the dial stopped at 180 MHz and the button led
+  somewhere else without saying so. Since V6.83 the dial reaches 480 MHz
+  through the oscillator's third harmonic, so it leads where it says.
+- **The dial reaching does not mean you will hear it.** Up there reception
+  is 9.5 dB deafer, the input filter bank does not cover that stretch, and
+  the oscillator's fundamental comes in stronger than the signal. With no
+  antenna measurement, that remains unknown.
+- It is no longer true that the 9,600 baud digipeaters on 436 MHz are out
+  of range: they fall inside the «70 cm» band, with the APRS9K6 mode.
+- 53 bands, and the VHF/UHF tab now has 11.
+- **The harmonic now starts where the MIXER crosses 180 MHz, not where the
+  dial does.** Between 180.000 and 180.024 MHz the radio was climbing to
+  the third harmonic to mix below 180, paying 9.5 dB across a 24 kHz
+  stretch the oscillator reaches head-on. That is the IF offset; in wide
+  FM, which is centred, there was no such stretch.
+- **The audio high cut now reaches 9,900 Hz**, in 50 Hz steps as always.
+  It used to stop at 6,000.
+- **And in AM the channel filter opens to 12 kHz once the cut passes
+  6,000**, because otherwise the knob would raise the number and not what
+  you hear: the channel cut at 4 kHz and was 32 dB down at 9,900. AM only,
+  and never with a time station running —DCF77, MSF, WWV, BPM—, which need
+  less noise rather than more bandwidth.
+
+---
+
+## V6.96 · 2026-12-10
+
+### Qué cambia
+
+- **Hay imagen en ruso: `UPD_RU.BIN`, para los dos chips.** Un binario más,
+  como el español y el inglés: la radio sigue llevando un solo idioma
+  dentro.
+- **Las españolas y las inglesas no cambian ni un byte.** Todo el cirílico
+  va detrás de una bandera que esas imágenes no encienden.
+- Las letras cirílicas salen del mismo DejaVu Sans Condensed del que salen
+  nuestras cuatro tipografías de interfaz: es su tramo cirílico, no una
+  fuente nueva. 2 bits por píxel y las letras con el mismo dibujo que una
+  latina —А, Е, О, Т, М…— no se guardan dos veces.
+- **595 de 777 textos** vienen traducidos. Los **182** que faltan salen en
+  inglés dentro de la imagen rusa, y la lista está en
+  `tools/datos/ru_faltan.txt`.
+- **La imagen rusa del chip de 512 kB arranca sin la lluvia.** Es lo único
+  que se ha quitado, y sólo de ella: el cirílico no entraba por 976 bytes.
+- **Un banco más, el 33: la vuelta de la I/Q de 70 cm.** Existía desde el 6
+  de diciembre, no lo llamaba ningún objetivo y además miraba donde no
+  era. Reescrito para mirar lo que de verdad hay —el intercambio de las
+  fases de CLK0 y CLK1 en el MS5351— y colgado de `make comprueba-fw`.
+
+### What's new
+
+- **There is a Russian image: `UPD_RU.BIN`, for both chips.** One more
+  binary, like the Spanish and the English one: the radio still carries a
+  single language inside.
+- **The Spanish and English images do not change by a single byte.** All
+  the Cyrillic sits behind a flag those images never set.
+- The Cyrillic letters come from the same DejaVu Sans Condensed our four
+  interface faces come from: it is its Cyrillic range, not a new font. 2
+  bits per pixel, and letters drawn exactly like a Latin one —А, Е, О, Т,
+  М…— are not stored twice.
+- **595 of 777 texts** come translated. The **182** missing ones appear in
+  English inside the Russian image, and the list is in
+  `tools/datos/ru_faltan.txt`.
+- **The 512 kB chip's Russian image boots without the rain.** It is the
+  only thing removed, and only from that image: the Cyrillic was 976 bytes
+  short.
+- **One more bank, the 33rd: the 70 cm I/Q flip.** It had been there since
+  6 December, no target called it, and it looked in the wrong place.
+  Rewritten to check what is actually there —the CLK0/CLK1 phase swap in
+  the MS5351— and hung off `make comprueba-fw`.
+
+---
+
+## V6.95 · 2026-12-10
+
+### Qué cambia
+
+- **NCDXF entra directamente en el mapa.** Ya no hay que encenderlo: el
+  modo abre con el mundo entero, las dieciocho balizas y el renglón de
+  arriba con indicativo, país, azimut y distancia.
+- **Y se ha quitado el botón «Mapa» de ese modo.** Aquí no hay lista que
+  conmutar —cinco renglones diciendo quién emite en cada banda es lo mismo
+  que el mapa dice mejor, con el sitio puesto—, así que un botón que sólo
+  puede estar pulsado sobra.
+- **El botón rota entre las cinco balizas que están en el aire**, una por
+  banda, y cada toque cambia la frecuencia. Antes rotaba entre las
+  dieciocho, y como en cada instante sólo emiten cinco, trece de cada
+  dieciocho toques dejaban el dial quieto.
+- **Y ahora el dial se repinta.** Cambiaba de verdad y en pantalla seguía
+  el número de antes: faltaba mandar repintar la cabecera.
+- **VE8AT (Canadá) ya se ve en el mapa.** Está a 80° norte y el mapa del
+  mundo no llega tan arriba, así que no se pintaba ninguna marca mientras
+  el botón decía su nombre. Ahora se pega al borde de arriba.
+- **El botón que rota lleva la ficha entera**: indicativo, país, azimut y
+  kilómetros desde tu localizador. Ya no hay renglón encima del mapa; eran
+  dos sitios para lo mismo.
+- **La hora UTC y una barra que late como la de FT8.** La barra mide la
+  ranura de diez segundos: se llena, vuelve a empezar, y dice de un vistazo
+  cuánto le queda a la que está sonando. Lleva la hora escrita dentro.
+
+### What's new
+
+- **NCDXF opens straight into the map.** No need to turn it on: the mode
+  opens with the whole world, the eighteen beacons and the top line with
+  callsign, country, azimuth and distance.
+- **And the «Map» button is gone from that mode.** There is no list to
+  toggle here —five rows saying who transmits on each band is what the map
+  says better, with the place on it— so a button that can only ever be
+  pressed is dead weight.
+- **The button steps through the five beacons currently on air**, one per
+  band, and every tap changes the frequency. It used to step through all
+  eighteen, and since only five transmit at any moment, thirteen taps out
+  of eighteen left the dial where it was.
+- **And the dial now repaints.** It really did change while the screen
+  kept the old number: the header was never told to redraw.
+- **VE8AT (Canada) now shows on the map.** It sits at 80° north and the
+  world map does not reach that far up, so no marker was drawn while the
+  button named it. It is now pinned to the top edge.
+- **The rotating button carries the whole card**: callsign, country,
+  azimuth and kilometres from your locator. The line above the map is gone;
+  it was two places for the same thing.
+- **UTC time and a bar that beats like FT8's.** The bar measures the
+  ten-second slot: it fills, starts again, and tells you at a glance how
+  long the one you are hearing has left. The time is written inside it.
+
+---
+
+## V6.94 · 2026-12-10
+
+### Qué cambia
+
+- **El botón de NCDXF no se dibujaba, y ahora sí.** Estaba en el hueco del
+  tercer botón del panel, que se mide desde donde acaba la barra de
+  progreso; este panel no tiene barra y le quedaba ancho cero, así que ni
+  se pintaba ni respondía al dedo. La rotación de frecuencias estaba
+  escrita entera y era inalcanzable. Movido al primer hueco, que tiene
+  geometría fija.
+- **Y ahora rota entre balizas, no entre bandas.** Le vas dando y pasa por
+  las dieciocho; en cada toque sintoniza donde esa baliza esté emitiendo.
+  Y **la sigue**: cada diez segundos cambia de banda y el dial cambia con
+  ella.
+- **NCDXF tiene mapa.** El del panel, el mismo de FT8 y HFDL, con las
+  dieciocho balizas pintadas: huecas las que callan y rellena la elegida,
+  con su indicativo al lado. **El mundo entero y sin zoom** — ni botones,
+  ni rueda, ni arrastre: el reparto de las balizas por los continentes es
+  la información, y acercarse esconde las demás.
+- **Y un renglón arriba** con el indicativo, el país, el **azimut** y la
+  **distancia** desde tu QTH.
+- Un módulo ya no queda atado a una compilación: `User/modulo_fuentes.c`
+  le deja leer las tipografías de la tabla del anfitrión en vez de por
+  dirección enlazada.
+
+### What's new
+
+- **The NCDXF button was never drawn, and now it is.** It sat in the
+  panel's third button slot, which is measured from where the progress bar
+  ends; this panel has no bar, so the slot came out zero-wide: not painted,
+  not touchable. The whole frequency rotation was written and unreachable.
+  Moved to the first slot, which has fixed geometry.
+- **And it now steps through beacons, not bands.** Tap it and it walks the
+  eighteen; each tap tunes to wherever that beacon is transmitting. And it
+  **follows it**: every ten seconds the beacon changes band and the dial
+  goes with it.
+- **NCDXF has a map.** The panel map, the same one FT8 and HFDL use, with
+  the eighteen beacons on it: hollow for the silent ones, filled for the
+  selected one with its callsign beside it. **Whole world, no zoom** — no
+  buttons, no knob, no dragging: how the beacons spread over the continents
+  is the information, and zooming in hides the rest.
+- **And a line on top** with callsign, country, **azimuth** and **distance**
+  from your QTH.
+- A module is no longer tied to one firmware build: `User/modulo_fuentes.c`
+  lets it read the fonts from the host table instead of by linked address.
+
+---
+
+## V6.93 · 2026-12-10
+
+### Qué cambia
+
+- **5.596 bytes de flash recuperados: la fuente de la lluvia estaba dos
+  veces.** En octubre se sacó de la flash interna por grande —vive en
+  `BD.BIN`, en la zona alta, y el arranque la lee de ahí—. Al montar la
+  tabla de símbolos de los módulos la nombré ahí dentro, y nombrarla la
+  trajo de vuelta entera: la misma fuente en los dos sitios, y la de la
+  flash sin que la leyera nadie.
+- **No se ve nada distinto en pantalla.** La lluvia del arranque sigue
+  igual; sigue saliendo de `BD.BIN`.
+- Un módulo que quiera esa fuente la carga de `BD.BIN` como hace la radio.
+- **Banco nuevo** para que no vuelva a pasar: la tabla de módulos sólo
+  puede exportar cosas que el firmware ya use por su cuenta.
+
+### What's new
+
+- **5,596 bytes of flash recovered: the rain font was in there twice.** It
+  was moved out of internal flash in October for being large —it lives in
+  `BD.BIN`, in the high area, and the splash reads it from there—. Building
+  the module symbol table I named it in there, and naming it brought the
+  whole thing back: the same font in both places, and the flash copy read
+  by nobody.
+- **Nothing on screen changes.** The boot rain is the same; it still comes
+  from `BD.BIN`.
+- A module that wants that font loads it from `BD.BIN` the way the radio
+  does.
+- **New check** so it cannot happen again: the module table may only export
+  things the firmware already uses on its own.
+
+---
+
+## V6.92 · 2026-12-10
+
+### Qué cambia
+
+- **Módulos: una quinta pestaña en la rejilla de modos.** Un módulo es un
+  programa suelto que se guarda en la carpeta **`Mod`** del disco con
+  nombre acabado en `.BIN`, y que la radio arranca **en lugar de** su
+  propio firmware. Mientras corre, el módulo es la radio entera: pantalla,
+  sonido y mandos son suyos. Para volver, se apaga y se enciende.
+- **Una celda por fichero, hasta ocho.** Cada una dice el nombre y cuánto
+  mide en kB. Ese tamaño es lo primero que hay que mirar si un módulo no
+  arranca, porque dice si la copia llegó entera.
+- **La lista se relee cada vez que abres Modos**, así que después de copiar
+  un fichero por USB basta con volver a entrar.
+- **Si no hay nada, la pestaña lo dice**, y distingue las dos cosas: «No
+  hay carpeta Mod» —hay que crearla— y «Carpeta Mod vacía» —falta copiar el
+  `.BIN` dentro—. Una rejilla vacía sin explicación se lee como que la
+  radio ha fallado.
+- **Un módulo declara desde qué versión funciona**, no un CRC. Lleva dentro
+  «de la 6.77 en adelante» y la radio compara. Si es más vieja, **no lo
+  arranca y se queda como estaba**.
+- Las cuatro pestañas de antes no se tocan y **no hay que achicar ningún
+  botón**: cinco familias salen a 54 px y el mínimo de dedo son 47.
+
+### What's new
+
+- **Modules: a fifth tab in the modes grid.** A module is a separate
+  program kept in the **`Mod`** folder of the disk with a name ending in
+  `.BIN`, which the radio starts **instead of** its own firmware. While it
+  runs, the module is the whole radio: screen, sound and controls are its
+  own. To come back, switch the radio off and on.
+- **One cell per file, up to eight.** Each gives the name and its size in
+  kB. That size is the first thing to look at if a module does not start,
+  because it says whether the copy arrived whole.
+- **The list is read again every time you open Modes**, so after copying a
+  file over USB you only have to go back in.
+- **If there is nothing, the tab says so**, and tells the two cases apart:
+  «No Mod folder» —create it— and «Mod folder empty» —the `.BIN` still has
+  to go inside—. An empty grid with no explanation reads as a radio that
+  has failed.
+- **A module declares the version it works from**, not a CRC. It carries
+  «6.77 onwards» inside and the radio compares. If it is older, **it does
+  not start it and stays as it was**.
+- The four earlier tabs are untouched and **no button had to shrink**: five
+  families come out at 54 px and the finger minimum is 47.
+
+---
+
+## V6.91 · 2026-12-09
+
+### Qué cambia
+
+- **La combinación con la que entra el VLF, corregida.** Ayer puse la 1
+  —canal izquierdo, patillas a 00—. Es la **4**: canal izquierdo y las dos
+  patillas **altas**. En la rama de donde viene esto la búsqueda ya está
+  terminada y la sonda está fijada en esa, **con recepción confirmada de
+  emisoras reales de VLF y de sféricos** en esta misma placa.
+- Las otras siete siguen ahí como respaldo, en la fila «Cuadratura I/Q» de
+  Información. **La sensibilidad sigue sin medir en esta radio.**
+
+### What's new
+
+- **The combination VLF enters on, corrected.** Yesterday I set number 1
+  —left channel, pins at 00—. It is number **4**: left channel and both
+  pins **high**. On the branch this came from the search is over and the
+  probe is fixed on that one, **with confirmed reception of real VLF
+  stations and sferics** on this same board.
+- The other seven remain as a fallback, in the «I/Q quadrature» row of
+  Information. **Sensitivity is still unmeasured on this radio.**
+
+---
+
+## V6.90 · 2026-12-08
+
+### Qué cambia
+
+- **El dial baja a 10 kHz: VLF por muestreo directo.** Ahí abajo el
+  oscilador de la radio ya no llega, así que no hay mezcla: la radio **para
+  el oscilador, deja sus dos patillas quietas** y digitaliza lo que entra
+  por la antena, tal cual. **No hay que abrir nada ni soldar nada.** Hay una
+  banda nueva, VLF, que entra en 23,4 kHz —DHO38, Rhauderfehn— con paso de
+  100 Hz. Mientras estés ahí la tasa se queda en 96 kHz y el zoom en 1x.
+- **El techo son 43 kHz y no 47**, porque el diezmador del códec de esta
+  radio es plano hasta 43,2: por encima no verías la señal, verías la caída
+  del filtro.
+- **Y por encima de 43 kHz no cambia absolutamente nada.** Eso es lo que
+  mide el banco nuevo, barriendo el dial entero hasta 480 MHz: 288 millones
+  de casos para comprobar que el camino de siempre no se mueve ni un hercio.
+- **Arranca en la combinación que funciona.** Con las patillas quietas hay
+  ocho combinaciones posibles de nivel y canal; la radio entra en la 1
+  —canal izquierdo, patillas a 00—, que es con la que funciona en la rama de
+  donde viene esto, en esta misma placa. Las otras siete siguen ahí como
+  respaldo, tocando la fila **«Cuadratura I/Q»** de Información. **La
+  sensibilidad de este tramo sigue sin medir en esta radio.**
+
+### What's new
+
+- **The dial goes down to 10 kHz: VLF by direct sampling.** Down there the
+  radio's oscillator no longer reaches, so there is no mixing: the radio
+  **stops the oscillator, leaves its two pins still** and digitises whatever
+  comes in from the antenna, as it is. **Nothing opened, nothing soldered.**
+  There is a new VLF band, entering on 23.4 kHz —DHO38, Rhauderfehn— with a
+  100 Hz step. While you are there the sample rate stays at 96 kHz and the
+  zoom at 1x.
+- **The ceiling is 43 kHz, not 47**, because this radio's codec decimator is
+  flat to 43.2: above that you would not see the signal, you would see the
+  filter rolling off.
+- **And above 43 kHz absolutely nothing changes.** That is what the new
+  bench measures, sweeping the whole dial to 480 MHz: 288 million cases to
+  check the usual path does not move by one hertz.
+- **It starts on the combination that works.** With the pins held still
+  there are eight possible combinations of level and channel; the radio
+  enters on number 1 —left channel, pins at 00—, which is the one that works
+  on the branch this came from, on this same board. The other seven remain
+  as a fallback, by tapping the **«I/Q quadrature»** row in Information.
+  **The sensitivity of this range is still unmeasured on this radio.**
+
+---
+
+## V6.88 · 2026-12-07
+
+### Qué cambia
+
+- **Un modo nuevo: las balizas del NCDXF.** Dieciocho balizas repartidas por
+  el mundo se turnan en 14.100, 18.110, 21.150, 24.930 y 28.200 kHz, en
+  ranuras de diez segundos y con un ciclo de tres minutos pegado a UTC. Con
+  el reloj en hora **la radio sabe quién está emitiendo sin oírlo**, y lo
+  dice: cinco renglones, uno por frecuencia, con el indicativo y el país de
+  quien transmite en ella en ese instante. La chapa cuenta los segundos que
+  le quedan a la ranura.
+- **Un solo botón, que dice la frecuencia que estás escuchando** y que al
+  tocarlo pasa a la siguiente —14, 18, 21, 24, 28— y sintoniza. Se pone 700 Hz por debajo de la frecuencia clavada porque el
+  modo entra en banda lateral alta: así el tono de la baliza cae en el
+  centro del filtro de CW.
+- **Sin el reloj en hora no sirve, y lo dice** en vez de enseñar un
+  indicativo inventado. Una baliza mal identificada te manda a buscar una
+  propagación que no existe.
+- Y la pestaña **Aeronáutica pasa a llamarse Varios**, que es donde entra:
+  la de Digital estaba a 16 de 16 y el modo diecisiete no se dibuja.
+
+### What's new
+
+- **A new mode: the NCDXF beacons.** Eighteen beacons around the world take
+  turns on 14,100, 18,110, 21,150, 24,930 and 28,200 kHz, in ten-second
+  slots on a three-minute cycle locked to UTC. With the clock set, **the
+  radio knows who is transmitting without hearing them**, and says so: five
+  rows, one per frequency, with the callsign and country of whoever is
+  transmitting on it at that instant. The chip counts down the seconds left
+  in the slot.
+- **A single button, which shows the frequency you are listening to** and,
+  when tapped, moves to the next one —14, 18, 21, 24, 28— and tunes. It sits 700 Hz below the exact frequency because the mode
+  enters in upper sideband: that puts the beacon's tone in the centre of the
+  CW filter.
+- **Without the clock set it is useless, and it says so** rather than
+  showing an invented callsign. A misidentified beacon sends you looking for
+  propagation that is not there.
+- And the **Aeronautical tab is now called Misc**, which is where it goes:
+  Digital was at 16 of 16 and the seventeenth mode is not drawn.
+
+---
+
+## V6.86 · 2026-12-07
+
+### Qué cambia
+
+- **Un renglón falso en la cascada al cambiar de resolución.** Al pasar de
+  «1x» a «1x fino» —lo que entró ayer en la V6.85— la suma de la cascada se
+  quedaba a medias con los bins viejos y se le sumaban encima los nuevos,
+  dividiendo por un contador que mezclaba los dos. Salía una línea que no
+  estaba en el aire. Se arregla poniendo esa suma a cero cuando cambia el
+  tamaño de la transformada, igual que ya se hacía con las otras cinco
+  cosas que quedan a medias.
+- **El pie de la pantalla de Información ya no corta una letra con tilde
+  por la mitad.** Usaba una copia del copiador de texto que no llevaba la
+  guarda, en vez del que sí la lleva.
+
+### What's new
+
+- **A false line in the waterfall when the resolution changed.** Going from
+  «1x» to «1x fine» —which arrived yesterday in V6.85— left the waterfall
+  sum half-filled with the old bins while the new ones were added on top,
+  divided by a counter that mixed the two. The result was a line that was
+  not on the air. It is fixed by zeroing that sum when the transform size
+  changes, just as already happened to the other five things left half-done.
+- **The footer on the Information screen can no longer cut an accented
+  letter in half.** It used a copy of the text copier that lacked the
+  guard, instead of the one that has it.
+
+---
+
+## V6.85 · 2026-12-07
+
+### Qué cambia
+
+**Tres cosas que había hechas en otra rama del proyecto, escritas aquí a
+nuestra manera.** Quien las hizo dio permiso expreso para usarlas.
+
+- **El espectro puede ir al doble de resolución.** La casilla Zoom tiene una
+  posición nueva entre 1x y 2x: **«1x fino»**. No estrecha la banda, parte el
+  mismo tramo en 512 bins en vez de 256, así que se pasa de 375 a 187,5 Hz
+  por bin a 96 kHz. Sirve para separar dos portadoras juntas sin perder de
+  vista la banda entera. **El audio no cambia:** el bloque sigue siendo de
+  256 y los decodificadores no se enteran; las 512 muestras seguidas las
+  junta la interrupción en un hueco de memoria que ya estaba sin usar, así
+  que no cuesta ni un byte de RAM. Lo que sí cuesta es dibujo: la
+  transformada pasa de 0,94 a 2,05 ms de los 33 de cada cuadro. Eso se mira
+  en la fila **Fotograma** de Información, con la radio delante.
+- **Un modo CW sin decodificador**, en la familia Analógico. Deja puesto el
+  filtro estrecho de CW y apaga el decodificador de Morse: el tono se oye
+  igual y el panel no se llena de letras inventadas cuando la señal no da
+  para decodificar.
+- **Y en CW el espectro sombrea el filtro de verdad.** Antes dibujaba los
+  cortes generales de audio, varios kilohercios más anchos que el filtro de
+  CW que está puesto. Ahora pinta el tono con su ancho alrededor, que es lo
+  que se oye.
+
+Además, el oscilador no se toca si no se ha podido apagar antes el otro
+generador: hasta ahora el fallo se ignoraba.
+
+### What's new
+
+**Three things that existed in another branch of the project, written here
+our own way.** The person who made them gave express permission to use them.
+
+- **The spectrum can run at double resolution.** The Zoom cell has a new
+  position between 1x and 2x: **«1x fine»**. It narrows nothing; it splits
+  the same slice into 512 bins instead of 256, so resolution goes from 375 to
+  187.5 Hz per bin at 96 kHz. It is for separating two close carriers without
+  losing sight of the whole band. **The audio does not change:** the block is
+  still 256 and the decoders know nothing about it; the 512 contiguous
+  samples are assembled by the interrupt in a memory gap that was already
+  unused, so it costs no RAM at all. What it does cost is drawing: the
+  transform goes from 0.94 to 2.05 ms out of each frame's 33. That is what
+  the **Frame** row in Information shows, with the radio in front of you.
+- **A CW mode with no decoder**, in the Analogue family. It keeps the narrow
+  CW filter and turns the Morse decoder off: the tone sounds the same and the
+  panel does not fill with invented letters when the signal is too weak.
+- **And in CW the spectrum shades the real filter.** It used to draw the
+  general audio cuts, several kilohertz wider than the CW filter actually in
+  place. Now it draws the pitch with its bandwidth around it, which is what
+  you hear.
+
+Also, the oscillator is no longer touched when the other generator could not
+be switched off first: until now that failure was ignored.
+
+---
+
+## V6.84 · 2026-12-07
+
+### Qué cambia
+
+**Dos agujeros tapados, los dos encontrados leyendo el firmware de otro.**
+Ninguno de los dos se veía probando: el primero sólo asoma en un salto de
+dial muy concreto, y el segundo sólo al final de un rótulo que se quede
+justo sin sitio.
+
+- **Cruzar a 70 cm ya reprograma siempre la cuadratura del oscilador.** La
+  radio sólo tocaba el oscilador cuando cambiaban los hercios, y resulta
+  que a los dos lados del armónico pueden coincidir: el dial 146,432666 MHz
+  y el dial 439,250 MHz piden **exactamente el mismo oscilador**. Saltando
+  del uno al otro no se reprogramaba nada y 70 cm se recibía con la
+  cuadratura de 2 m — banda lateral al revés y el espejo encima. Ahora el
+  cruce cuenta como cambio aunque el oscilador se quede quieto, y de paso
+  tira el corrector pequeño de I/Q, que estaba aplicando en 70 cm lo que
+  aprendió en 2 m.
+- **Los rótulos ya no se cortan por la mitad de una letra.** Cuando un
+  texto no cabía entero en su hueco se copiaba byte a byte hasta llenarlo,
+  y en UTF-8 una vocal con tilde son dos bytes: si el hueco se acababa
+  entre los dos, al final del rótulo salía un cuadro. Ahora, si la letra no
+  cabe entera, se corta antes.
+
+### What's new
+
+**Two holes plugged, both found while reading somebody else's firmware.**
+Neither showed up in normal use: the first needs one very specific dial
+jump, the second only bites at the end of a label that just runs out of
+room.
+
+- **Crossing into 70 cm now always reprograms the oscillator quadrature.**
+  The radio only touched the oscillator when the frequency changed, and on
+  the two sides of the harmonic it can be identical: a dial of
+  146.432666 MHz and a dial of 439.250 MHz ask for **exactly the same
+  oscillator**. Jumping between them reprogrammed nothing and 70 cm was
+  received with the 2 m quadrature — sideband reversed, image on top. The
+  crossing now counts as a change even when the oscillator stays put, and
+  it also drops the small I/Q corrector, which was applying on 70 cm what
+  it had learnt on 2 m.
+- **Labels no longer get cut in the middle of a letter.** Text that did not
+  fit its slot was copied byte by byte until full, and in UTF-8 an accented
+  vowel is two bytes: if the slot ran out between them, the label ended in
+  a box. Now, if the letter does not fit whole, it is cut before.
+
+---
+
+## V6.83 · 2026-12-06
+
+### Qué cambia
+
+**El dial llega ahora a 480 MHz, y 70 cm está en el menú de bandas.** La
+radio se paraba en 180 MHz porque es hasta donde llega su oscilador en
+cuadratura. Por encima se recibe por el **tercer armónico** del oscilador:
+con el dial en 435 MHz el oscilador está en 145 y lo que mezcla es tres
+veces eso. **No hay que abrir la radio ni soldar nada.**
+
+- **La idea no es nuestra.** La trajo un usuario del proyecto, que la
+  confirmó en 70 cm con un generador (nanoVNA) y recibiendo una baliza de
+  1 mW a unos 2 km. Lo que sí estaba medido en esta casa es la física que
+  la sostiene: `sim/qsd_armonico.c` lleva desde octubre midiendo que el
+  tercer armónico convierte a **−9,6 dB** del fundamental y que sale **con
+  la banda lateral dada la vuelta**. Ese fichero existía para *avisar* de
+  este efecto como interferencia; ahora se usa a propósito.
+- **Por eso la banda lateral se da la vuelta ahí arriba.** Sin eso, en
+  70 cm el USB suena a LSB y la cascada corre al revés — y no se ve
+  probando con una portadora, que es simétrica. **La vuelta se la lleva el
+  oscilador, no las muestras:** el MS5351 saca la cuadratura con un
+  desfase en uno de sus dos relojes, y en la zona del armónico los dos
+  registros de fase van intercambiados. Eso son −90° en vez de +90°, que
+  por tres son −270°, o sea los mismos +90° de siempre. Lo que llega al
+  convertidor queda igual que en cualquier otra banda, así que el
+  espectro, el demodulador y los dos correctores de I/Q no se enteran de
+  nada.
+- **Banda nueva: 70 cm, 420–480 MHz**, centro en 433,500, NFM, pasos de
+  12,5 kHz.
+
+**Lo que esto NO arregla, y conviene leerlo antes de juzgar lo que oigas:**
+
+- **Los −9,6 dB no se quitan.** Son del mezclador, no del programa.
+- **El filtro de entrada sigue siendo el que hay.** El banco tiene cuatro
+  posiciones y la más alta es un paso-bajo de 180 MHz: en 435 atenúa lo
+  que atenúe. Por ahí se va la sensibilidad.
+- **El fundamental sigue abierto.** Con el dial en 435 el oscilador está
+  en 145, o sea en 2 metros: un repetidor local entra por el fundamental
+  —nueve decibelios y medio *por encima* de lo que escuchas— y se planta
+  encima. No es un fallo: es lo que hay sin un filtro delante.
+- **La sensibilidad del tramo nuevo está sin medir.** Aquí no se firma un
+  número que no se ha medido en antena.
+
+**Y un interruptor para medir: `lpf_pa5`.** El banco de filtros se maneja
+con tres patillas y las cuatro posiciones documentadas salen sólo de dos:
+la tercera, PA5, está a cero en todas. Si resulta ser el bypass del
+filtro, ahí está la sensibilidad en UHF. No tiene fila en los ajustes
+—no es un ajuste de escucha, es un experimento—: se pone escribiendo
+`lpf_pa5,1` en el `CONFIG.CSV` del pincho.
+
+**Dos fallos de versiones anteriores, arreglados de paso.** Una tabla de
+nombres escrita sin el macro de idioma, que en las imágenes de un solo
+idioma descartaba la mitad de cada fila; y una función del reloj llamada
+sin incluir su cabecera, que el compilador se inventaba.
+
+### What's new
+
+**The dial now reaches 480 MHz, and 70 cm is in the band menu.** The radio
+stopped at 180 MHz because that is as far as its quadrature LO goes. Above
+that it receives through the LO's **third harmonic**: with the dial at
+435 MHz the LO sits at 145 and what mixes is three times that. **No case
+opening, no soldering.**
+
+- **The idea is not ours.** It came from a project user, who confirmed it
+  on 70 cm with a signal generator (nanoVNA) and by receiving a 1 mW
+  beacon about 2 km away. What *was* measured here is the physics behind
+  it: `sim/qsd_armonico.c` has been measuring since October that the third
+  harmonic converts at **−9.6 dB** of the fundamental and comes out **with
+  the sideband flipped**. That file existed to *warn* about this as
+  interference; now it is used on purpose.
+- **That is why the sideband is flipped up there.** Without it, USB sounds
+  like LSB on 70 cm and the waterfall runs backwards — and you will not see
+  it testing with a carrier, which is symmetric. **The flip is done in the
+  oscillator, not in the samples:** the MS5351 builds quadrature with a
+  phase offset on one of its two clocks, and in the harmonic zone the two
+  phase registers are swapped. That is −90° instead of +90°, which times
+  three is −270°, i.e. the same +90° as always. What reaches the ADC is
+  just like any other band, so the spectrum, the demodulator and both I/Q
+  correctors never notice.
+- **New band: 70 cm, 420–480 MHz**, centre 433.500, NFM, 12.5 kHz steps.
+
+**What this does NOT fix, worth reading before judging what you hear:**
+
+- **The −9.6 dB stay.** They are the mixer's, not the software's.
+- **The input filter is still the one that is there.** The bank has four
+  positions and the highest is a 180 MHz low-pass: at 435 it attenuates
+  whatever it attenuates. That is where the sensitivity goes.
+- **The fundamental is still open.** With the dial at 435 the LO is at
+  145, i.e. the 2 m band: a local repeater comes in through the
+  fundamental — nine and a half dB *above* what you are listening to — and
+  sits on top. Not a bug: that is what you get without a filter in front.
+- **The sensitivity of the new range is unmeasured.** This project does
+  not sign a figure it has not measured on an antenna.
+
+**And a switch to measure with: `lpf_pa5`.** The filter bank is driven by
+three lines and the four documented positions use only two of them: the
+third, PA5, is low in all four. If it turns out to be the filter bypass,
+that is where UHF sensitivity lives. It has no settings row — it is not a
+listening preference, it is an experiment — so it is set by writing
+`lpf_pa5,1` in the stick's `CONFIG.CSV`.
+
+**Two bugs from earlier versions, fixed along the way.** A name table
+written without the language macro, which in single-language images threw
+away half of every row; and a clock function called without including its
+header, which the compiler made up.
+
+---
+
+## V6.82 · 2026-12-05
+
+### Qué cambia
+
+**Las banderas ya se ven, y el panel del mapa ha crecido.** La V6.81 metió
+la maquinaria y los dibujos en el `BD.BIN` sin que ninguna pantalla los
+pintara; esto es la otra mitad. Son tres cambios, los tres pedidos.
+
+- **La lista de FT8 lleva bandera en la columna de país**, primero el
+  nombre y detrás la bandera, las dos pegadas a la derecha. Para hacerle
+  sitio se han estrechado las columnas de hora y de frecuencia: la hora
+  tenía 102 px para un texto de 41 y la frecuencia 100 para uno de 36. El
+  reparto nuevo está medido con la tipografía que lo pinta, no estimado, y
+  lo que se recortó se fue entero al mensaje y al país.
+- **El panel del elegido del mapa pasa de 40 a 76 píxeles** y ahora lleva
+  la bandera grande, el indicativo en letra grande y el resto repartido en
+  dos renglones. Antes era un solo renglón de corrido, y con el nombre de
+  país más largo **no cabía**: lo que se perdía, recortado por la derecha
+  y sin avisar, era el «hace N min». Ahora se parte por un separador en
+  lugar de recortarse.
+- **El `+` y el `−` del zoom se mudan arriba a la derecha.** Estaban abajo
+  a la izquierda, que es justo donde el panel necesitaba sitio: por eso
+  empezaba 96 px más a la derecha. Arriba el mapa está vacío y el panel
+  coge el ancho entero. El orden no cambia —el `−` a la izquierda del `+`,
+  como se pidió en septiembre.
+
+**Lo que cuesta:** 1.408 bytes de flash y 128 de SRAM. Quedan 14.188 de
+flash y 1.272 de SRAM en el chip pequeño.
+
+**Si no tienes el `BD.BIN` nuevo no pasa nada:** el firmware pregunta si
+hay banderas antes de reservarles sitio, así que la lista y el panel se
+pintan como siempre, sin huecos.
+
+### What's new
+
+**The flags are visible now, and the map panel has grown.** V6.81 added
+the machinery and the artwork to `BD.BIN` without any screen painting
+them; this is the other half. Three changes, all three requested.
+
+- **The FT8 list carries a flag in the country column**, name first and
+  flag behind it, both right-aligned. To make room, the time and frequency
+  columns were narrowed: time had 102 px for a 41 px string and frequency
+  100 for a 36 px one. The new split is measured with the font that paints
+  it, not estimated, and what was trimmed went entirely to the message and
+  the country.
+- **The map's selection panel goes from 40 to 76 pixels** and now carries
+  the large flag, the callsign in a big font and the rest split over two
+  lines. It used to be a single run-on line, and with the longest country
+  name it **did not fit**: what got lost, clipped on the right with no
+  warning, was the "N min ago". Now it breaks at a separator instead.
+- **The zoom `+` and `−` move to the top right.** They were at the bottom
+  left, which is exactly where the panel needed room: that is why it
+  started 96 px further right. The top of the map is empty and the panel
+  takes the full width. The order does not change —`−` left of `+`, as
+  asked back in September.
+
+**What it costs:** 1,408 bytes of flash and 128 of SRAM. That leaves
+14,188 of flash and 1,272 of SRAM on the small chip.
+
+**If you do not have the new `BD.BIN` nothing happens:** the firmware asks
+whether there are flags before reserving room for them, so the list and
+the panel paint as they always did, with no gaps.
+
+---
+
+## V6.81 · 2026-12-05
+
+### Qué cambia
+
+**Nada que se vea todavía, y conviene decirlo primero.** Esta versión mete
+la maquinaria de las **banderas de países** y los dibujos dentro del
+`BD.BIN`, pero aún no hay ninguna pantalla que las pinte. Eso es lo
+siguiente.
+
+- Lo levantó un usuario del proyecto enseñando su propia versión del
+  firmware con banderas en la columna de país de la lista de FT8 y en el
+  panel del mapa. **La información ya estaba ahí** desde septiembre: lo
+  único que faltaba era pintarla.
+- **Son 153 banderas de 24×16, y viven en el `BD.BIN`, no en la flash.**
+  Lo escaso en esta radio son los 15.596 bytes que quedan de flash; la
+  zona alta tenía 323.584 libres. Ocupan **29 kB** y el firmware sólo
+  gana el pintor: **492 bytes**.
+- **Y eso las convierte en datos, no en firmware.** El día que un país
+  cambie su bandera se regenera el `BD.BIN` y se copia al pincho. Ni
+  versión nueva, ni volver a grabar la radio.
+- **No se copia ninguna de ningún sitio: se dibujan.** Un generador pinta
+  las franjas, las cruces y los discos. Así no entra ni un fichero ajeno
+  en el proyecto —ni licencia ni procedencia que añadir— y de paso no se
+  pierde nada: **en 24×16 píxeles no cabe un águila**. Lo que se ve de
+  México es verde-blanco-rojo con una mancha, que es lo que hace cualquier
+  juego de banderas pequeñas.
+
+**Dos tamaños, y dos dibujos: 24×16 y 48×32.** Ampliar el pequeño no vale
+—un escudo ampliado sigue siendo la misma mancha, sólo que más gorda—, así
+que el grande se dibuja aparte, con silueta de escudo, estrellas de cinco
+puntas de verdad y el cantón británico con sus diagonales rojas. **115 de
+las 153 llevan detalle que la pequeña no tiene**; las otras 38 son banderas
+de franjas, donde ampliar da exactamente lo mismo. Son 117 kB más, y no hay
+dos tablas que mantener: las coordenadas se escriben sobre una rejilla de
+referencia y lo que cambia con el tamaño son las primitivas.
+
+**El seguro que lleva dentro.** El índice de país es una posición en la
+tabla; si alguien mete un país por el medio y no regenera el `BD.BIN`,
+saldría **la bandera equivocada al lado del nombre correcto**, y eso no se
+nota mirando. Por eso el fichero trae una suma de la tabla de prefijos: si
+no cuadra con la del firmware **no se pinta ninguna**, que es la única
+respuesta honrada. Un `BD.BIN` de los de siempre, sin la sección, tampoco
+rompe nada: la columna se queda como estaba.
+
+**Y un aviso que faltaba:** el empaquetador admitía ocho secciones y la
+radio sólo lee cuatro. Empaquetar una quinta decía «todo correcto» y la
+radio no la veía nunca. Ahora avisa.
+
+### What's new
+
+**Nothing visible yet, and that is worth saying first.** This release adds
+the machinery for **country flags** and puts the artwork inside `BD.BIN`,
+but no screen paints them yet. That is the next step.
+
+- Raised by a project user who showed his own build of the firmware with
+  flags in the FT8 list's country column and in the map panel. **The
+  information was already there** since September: all that was missing
+  was drawing it.
+- **153 flags at 24×16, living in `BD.BIN`, not in flash.** What is scarce
+  in this radio is the 15,596 bytes left of internal flash; the data area
+  had 323,584 free. They take **29 kB** and the firmware only gains the
+  painter: **492 bytes**.
+- **That makes them data, not firmware.** The day a country changes its
+  flag, `BD.BIN` gets regenerated and copied to the stick. No new version,
+  no reflashing.
+- **None of them is copied from anywhere: they are drawn.** A generator
+  paints the bands, crosses and discs. So no third-party file enters the
+  project —no licence, no provenance to add— and nothing is lost either:
+  **an eagle does not fit in 24×16 pixels**. What you see of Mexico is
+  green-white-red with a blob, which is what every small flag set does.
+
+**Two sizes, and two drawings: 24×16 and 48×32.** Scaling the small one up
+is not enough —a coat of arms scaled up is the same blob, only fatter— so
+the large one is drawn separately, with a shield silhouette, real
+five-pointed stars and the British canton with its red diagonals. **115 of
+the 153 carry detail the small one does not**; the other 38 are band flags,
+where scaling gives exactly the same thing. That is 117 kB more, and there
+are not two tables to maintain: coordinates are written on a reference grid
+and what changes with the size are the primitives.
+
+**The safety catch inside.** The country index is a position in the table;
+if somebody inserts a country and does not regenerate `BD.BIN`, you would
+get **the wrong flag beside the right name**, and that does not show. So
+the file carries a checksum of the prefix table: if it does not match the
+firmware's, **no flag is painted at all**, which is the only honest
+answer. An old `BD.BIN` without the section breaks nothing either: the
+column stays as it was.
+
+**And a warning that was missing:** the packer accepted eight sections and
+the radio only reads four. Packing a fifth said "all correct" and the
+radio never saw it. It warns now.
+
+---
+
+## V6.80 · 2026-11-24
+
+### Qué cambia
+
+**Arreglado: la radio enseñaba ruido como si fuera tráfico de paquete.**
+Avisado con una foto —145,925 MHz, APRS9K6, el espectro completamente
+plano y dos renglones en el panel de texto con su hora delante, como si
+hubiera pasado un satélite—:
+
+```
+17:05 /QS O;-10>DR^5# -9:&.a
+17:09 kGKtD-10>d3Ko ]-9,P@'6bJ-8:5.....5.B...h...R...o?.9...
+```
+
+No eran tramas. Un indicativo de AX.25 sólo puede llevar **A-Z y 0-9**, y
+ahí hay barras, corchetes, comillas y caracteres que ni se imprimen.
+
+- **La causa es que la comprobación de AX.25 son dieciséis bits**, o sea
+  que una de cada 65.536 ráfagas de ruido la pasa por casualidad. Y
+  candidatas hay de sobra: el HDLC ve una bandera cada 256 bits por puro
+  azar.
+- **Medido**, no estimado: con ruido blanco y nada más, el camino de 9.600
+  abre **6,2 tramas candidatas por segundo** y saca **media trama falsa por
+  hora**. El banco reprodujo el mismo texto de la foto, carácter por
+  carácter.
+- **Media por hora no es poco** cuando al otro lado hay un satélite que
+  pasa unos minutos al día: la probabilidad de que la primera trama que
+  vea alguien sea mentira era casi uno.
+- **La cura no toca el decodificador: mira los indicativos.** Doce
+  caracteres que el estándar limita a 37 valores de 128 posibles dejan
+  pasar tres de cada diez millones. Media trama falsa por hora pasa a
+  **una cada ochocientos mil años**, y **sin tocar una sola trama de
+  verdad**: una trama legítima cumple eso por definición.
+- Afecta a los **tres** caminos de paquete —APRS a 1.200, APRS9K6 a 9.600
+  y PKT300 en banda lateral—, porque los tres comparten el mismo final.
+
+**Banco nuevo, y con un truco.** No se puede esperar dos horas en cada
+`make comprueba` para ver una colisión de la comprobación, así que se
+fabrican: 200 tramas de bytes al azar **con su comprobación calculada y
+puesta**, que es exactamente lo que el ruido produce cada dos horas.
+Ninguna sale. Y las cuatro pruebas de al lado son las que impiden
+arreglar esto rompiendo otra cosa: indicativo corto, SSID 0, SSID 15 y
+camino con repetidores siguen entrando.
+
+Cuesta **80 bytes** de flash y ni un texto de pantalla.
+
+### What's new
+
+**Fixed: the radio was showing noise as if it were packet traffic.**
+Reported with a photo —145.925 MHz, APRS9K6, a completely flat spectrum
+and two lines in the text panel with timestamps, as if a satellite had
+gone over—:
+
+```
+17:05 /QS O;-10>DR^5# -9:&.a
+17:09 kGKtD-10>d3Ko ]-9,P@'6bJ-8:5.....5.B...h...R...o?.9...
+```
+
+Those were not frames. An AX.25 callsign can only carry **A-Z and 0-9**,
+and there you have slashes, brackets, quotes and characters that do not
+even print.
+
+- **The cause is that the AX.25 frame check is sixteen bits**, so one in
+  every 65,536 bursts of noise passes it by chance. And candidates are
+  plentiful: HDLC sees a flag every 256 bits out of sheer luck.
+- **Measured**, not estimated: with white noise and nothing else, the
+  9,600 path opens **6.2 candidate frames per second** and produces **half
+  a false frame per hour**. The bench reproduced the photo's text
+  character for character.
+- **Half an hour's worth is not a little** when what is on the other side
+  is a satellite passing for a few minutes a day: the odds that the first
+  frame anyone saw was a lie were close to one.
+- **The cure does not touch the decoder: it checks the callsigns.** Twelve
+  characters the standard limits to 37 values out of 128 let through three
+  in ten million. Half a false frame per hour becomes **one every eight
+  hundred thousand years**, and **without touching a single real frame**:
+  a legitimate frame meets that by definition.
+- It covers **all three** packet paths —APRS at 1,200, APRS9K6 at 9,600
+  and PKT300 over sideband— because all three share the same ending.
+
+**New bench, with a trick.** You cannot wait two hours in every
+`make comprueba` to see a frame-check collision, so they get manufactured:
+200 frames of random bytes **with their check computed and attached**,
+which is exactly what noise produces every two hours. None gets through.
+And the four tests beside it are what stops this being fixed by breaking
+something else: a short callsign, SSID 0, SSID 15 and a path with digis
+all still get in.
+
+It costs **80 bytes** of flash and not one line of on-screen text.
+
+---
+
+## V6.79 · 2026-11-21
+
+### Qué cambia
+
+**Nuevo: dos presets de APRS por satélite.** Lo levantó un usuario del
+proyecto con la lista de digipetidores en activo de AMSAT delante,
+preguntando si hacía falta que la radio eligiera sola entre 1.200 y 9.600.
+Mirando la lista, la respuesta es que casi nunca hace falta elegir —cada
+satélite tiene su frecuencia— y que el problema era otro: **la radio no
+tenía ningún preset en 145,8xx ni en 145,9xx**, así que a esas frecuencias
+no había forma cómoda de llegar.
+
+- **«APRS SAT», 145,825 MHz.** Ahí digipiten cinco: la ISS, IO-86, NO-44 y
+  SONATE-2 a 1.200 baudios, y KNACKSAT-2 a 9.600. **Una frecuencia y dos
+  formas de onda**, así que el modo que elijas después decide a cuál oyes:
+  «APRS» a los cuatro primeros, «APRS9K6» al quinto. Es donde está casi
+  todo lo que se puede oír desde el suelo.
+- **«SAT 9K6», 145,925/935 MHz.** Entra en 145,925, que es Marina, y con
+  dos toques del paso de 5 kHz llegas a 145,935, que es GRBBeta. Los dos
+  van a 9.600.
+- Los demás digipetidores de 9.600 —CroCube, KOSTKA, LASARsat— están en
+  **436 MHz**, por encima del techo de 180 MHz de esta radio. No hay nada
+  que elegir porque no hay nada que oír.
+
+**Quitado: «APRS 70».** Eran 432,500 MHz y la radio llega hasta 180. El
+recorte que se puso en octubre hacía bien su trabajo —dejaba el dial, el
+oscilador y el filtro de entrada diciendo los tres lo mismo— pero el
+resultado era que **pulsabas el botón y acababas en 180,000 MHz**, que no
+es 432,5 ni es nada. Un botón que anuncia una banda a la que el aparato no
+puede ir es peor que no tenerlo. El recorte se queda donde está: nunca
+estuvo ahí por ese botón, sino por las otras puertas.
+
+**El banco de bandas evitó que entrara mal.** La primera versión llevaba el
+rango escrito entero, «145,925-145,935 MHz». `sim/bandas2.c` mide los
+rótulos **en píxeles**, no en caracteres, y lo rechazó: **154 px en una
+celda de 140**. El ojo habría dicho que sí.
+
+**Y dos arreglos de la V6.78 que salieron al pasar los bancos.** El banco de
+la cadena de `CONFIG.CSV` no compilaba desde la partición de idiomas —dos
+definiciones del mismo `tr()`, la de verdad y un sustituto viejo del propio
+banco— y había una frase de conversación entrecomillada en un comentario,
+que es justo lo que el proyecto no quiere en ningún fichero. Los dos
+significan lo mismo: **`make comprueba` no llegó a terminar en la V6.78**.
+Ahora termina.
+
+### What's new
+
+**New: two satellite APRS presets.** Raised by a project user with AMSAT's
+live digipeater list in hand, asking whether the radio needed to pick
+between 1,200 and 9,600 on its own. Looking at the list, the answer is that
+it almost never has to —each satellite has its own frequency— and that the
+real problem was a different one: **the radio had no preset at all on
+145.8xx or 145.9xx**, so there was no convenient way to get there.
+
+- **«APRS SAT», 145.825 MHz.** Five birds digipeat there: the ISS, IO-86,
+  NO-44 and SONATE-2 at 1,200 baud, and KNACKSAT-2 at 9,600. **One
+  frequency and two waveforms**, so the mode you pick next decides which
+  one you hear: «APRS» for the first four, «APRS9K6» for the fifth. That is
+  where nearly everything audible from the ground lives.
+- **«SAT 9K6», 145.925/935 MHz.** It enters on 145.925, which is Marina,
+  and two taps of the 5 kHz step take you to 145.935, which is GRBBeta.
+  Both run at 9,600.
+- The remaining 9,600 digipeaters —CroCube, KOSTKA, LASARsat— sit on
+  **436 MHz**, above this radio's 180 MHz ceiling. There is nothing to pick
+  because there is nothing to hear.
+
+**Removed: «APRS 70».** It was 432.500 MHz and the radio reaches 180. The
+clamp added in October was doing its job properly —leaving the dial, the
+oscillator and the input filter all saying the same thing— but the result
+was that **you pressed the button and ended up on 180.000 MHz**, which is
+neither 432.5 nor anything else. A button announcing a band the set cannot
+reach is worse than no button. The clamp stays: it was never there for that
+button, but for the other ways in.
+
+**The band bench stopped it going in wrong.** The first version carried the
+full range text, «145.925-145.935 MHz». `sim/bandas2.c` measures labels **in
+pixels**, not characters, and rejected it: **154 px in a 140 px cell**. The
+eye would have said yes.
+
+**And two V6.78 fixes that surfaced while running the benches.** The
+`CONFIG.CSV` chain bench had not compiled since the language split —two
+definitions of the same `tr()`, the real one and an old stand-in belonging
+to the bench— and a quoted line of conversation had been left in a comment,
+which is exactly what this project does not want in any file. Both mean the
+same thing: **`make comprueba` never ran to the end in V6.78**. It does now.
+
+---
+
+## V6.78 · 2026-11-14
+
+### Qué cambia
+
+**Arreglado: RWM no enganchaba en el aire.** Avisado con una foto —9996 kHz,
+S9, señal de sobra y la pantalla clavada en «Manipulación irregular»—. No
+era de sensibilidad: era que el decodificador **comparaba la envolvente sin
+filtrarla**, así que una sola muestra de ruido por encima del corte le abría
+un pulso falso. En cada hueco del tren lento le entraban unos treinta.
+
+- Ahora filtra antes de decidir, con un polo elegido **midiendo** los dos
+  trenes a la vez: 30 Hz, porque más bajo se come los pulsos de 20 ms del
+  tren rápido y más alto deja pasar ruido.
+- **Los dos trenes pasan de aguantar ruido 0,10 a aguantar 0,50**, que son
+  unos catorce decibelios más de margen. Y con ruido solo sigue sin
+  inventarse un borde de minuto, que es lo único que no se puede permitir.
+- De paso, el remiendo que une un pulso partido por el ruido estaba mal de
+  dos formas: perdía la referencia para medir el compás y se quedaba
+  anclado en el primer pulso, alargándolo sin fin. Con ruido 0,2 se medían
+  327 uniones y ni un compás reconocido.
+
+**Arreglado: la pantalla de RWM decía la mitad.** Ponía «sólo manda el borde
+de minuto, de :10 a :30». El ciclo de RWM se repite cada **media** hora, así
+que los trenes caen en **:10-:30 y otra vez en :40-:00**. La foto está hecha
+a las y 56 —o sea dentro del tren de 10 Hz— y la radio le estaba diciendo al
+que miraba que no había nada que oír. Corregido en la radio y en el manual.
+
+**El banco de RWM pasa de siete pruebas a nueve.** Faltaba la que mide el
+ruido que aguanta el tren de **10 Hz** por separado: sin ella, un filtro que
+mejora el tren lento y mata el rápido habría parecido el mejor de todos. Y
+la otra emite el ciclo en el orden en que llega por antena —portadora,
+silencio, Morse y luego el tren—, que es como se usa de verdad.
+
+**Y lo que más vale de todo: ahora filtra antes de detectar, no después.**
+Lo levantó el autor del programa de PC de RWM al explicar que el suyo mete
+el ruido en 300 Hz antes de contar pulsos. El detalle de su cadena no se
+traslada —aquí no hay tono de batido—, pero el fondo sí: la radio estaba
+detectando con los 4 kHz enteros del filtro de canal dentro.
+
+- Promediar magnitudes no arregla eso, y por una razón de fondo: el detector
+  de envolvente es **no lineal**, así que por debajo de cierta señal/ruido no
+  deja pasar el ruido de más, lo **convierte** en ruido de amplitud. Una vez
+  convertido no hay filtro que lo quite. Hay que estrechar antes.
+- RWM pasa a alimentarse de I y Q —la misma tubería que ALS162 y RBU ya
+  usaban— con un paso bajo complejo delante de la magnitud. **+10,9 dB
+  medidos.**
+- El polo está en 200 Hz y no en 40, que es donde sale mejor en el banco:
+  con 40 Hz y el dial desviado 100 Hz queda **peor que no filtrar**. El
+  dial de una radio lo mueve una persona.
+- Aviso por si lo intentas: **el ancho que pone la pantalla (BW 0-6.0k) no
+  sirve para esto**, porque es el filtro de audio y el decodificador pincha
+  antes.
+
+**Y el filtro ya no supone dónde está la portadora: la busca.** Un filtro
+estrecho centrado en continua da por hecho que el dial lo está, y no lo está
+nunca —el cuarzo se va con la temperatura y el mando lo gira una persona—.
+Ahora el filtro se centra solo, **sin un solo ángulo**: el giro por muestra
+de una portadora es cada muestra por la conjugada de la anterior, y el ruido
+se cancela solo en esa suma porque no se parece a sí mismo. Ni seno, ni
+coseno, ni arcotangente en todo el camino.
+
+- **+12,0 dB en los dos trenes**, y plano con el dial desviado hasta 800 Hz.
+  Quien no tenga la sintonía clavada ya no lo paga.
+- Esto contesta de raíz lo de «hay que recibirlo en BLU»: un paso banda
+  centrado en la portadora es un paso banda centrado en la portadora, se
+  llegue a él bajando el dial 1 kHz o haciéndolo en banda base.
+
+**Arreglado un fallo que sólo se podía encontrar leyendo la norma.** El
+informe **UIT-R TF.2487-0** dice que los trenes de RWM acaban en :19:55 y
+:29:55, y que además la emisora **se salta los segundos 56 a 59** de los
+minutos 9, 14, 19, 24, 29, 39, 44, 49, 54 y 59. O sea que justo antes de
+cada borde de minuto hay **cinco segundos sin un solo pulso, a propósito**.
+La radio perdía el compás en ese hueco y entonces **rechazaba el borde** —
+precisamente en los minutos en los que la emisora lo marca, que son los
+únicos que sirven para poner el reloj. Ningún banco lo habría encontrado:
+la señal de prueba la escribí yo y yo no sabía lo del hueco.
+
+**Y RWM ya no depende del modo de demodulación.** Decodifica en AM, en SAM
+y en las dos bandas laterales. El bloque que alimentaba al decodificador
+vivía dentro de la rama de AM sin ningún motivo: I y Q ya están en banda
+base y filtrados antes de que el modo importe.
+
+- Para **oír** RWM sí hace falta banda lateral: es portadora conmutada y en
+  AM no suena. Ahora se puede poner USB y bajar el dial 1 kHz para escuchar
+  el batido de 1.000 Hz **sin que el decodificador se entere**, porque el
+  filtro se centra solo en la portadora.
+- Medido a ese desvío exacto: **1,2 dB de peaje** frente a AM en frecuencia,
+  y aun así +10,9 dB sobre lo que había. Las dos formas funcionan.
+
+**Y el fallo de verdad, el que había detrás de los tres informes: la
+pantalla de RWM no se repintaba nunca.** La tercera foto lo enseñaba
+entero — arriba «RWM 4996 kHz, Rusia» y en medio **«Searching for RDS»**,
+con las barras quietas.
+
+La función que rellena esa pantalla con RWM lo hacía todo bien y **se
+volvía sin dibujar**. La frecuencia y el botón de emisora sí cambiaban,
+porque los pinta otra cosa, así que la radio enseñaba una mezcla imposible:
+la emisora nueva arriba y los renglones de la anterior en medio. Si tocabas
+la pantalla aparecía el contenido correcto, porque el toque sí repinta — por
+eso a veces parecía ir.
+
+**El decodificador funcionaba desde el primer día; lo que no funcionaba era
+enseñarlo.** Ninguno de los 308 bancos podía verlo: todos miden
+decodificadores. Ahora hay uno que mide pantallas, y exige que las tres
+ramas de esa pantalla la pinten.
+
+**El cargador de arranque pasa a `v2.20` y acepta tres nombres:**
+`UPDATE.BIN`, `UPD_ES.BIN` y `UPD_EN.BIN`. Es el primer paso para partir el
+firmware en una imagen por idioma, para no tener que renombrar a mano y
+acabar grabando la que no es. **`UPDATE.BIN` sigue funcionando y va
+primero**: un cargador viejo sólo conoce ese nombre, y quedarse sin poder
+actualizar es peor que cualquier comodidad. Si hay varios en el disco gana
+siempre el mismo, por lista y no por el orden en que los copiara Windows.
+
+**Un binario por idioma: de 216 bytes libres a 17.000.** La radio llevaba
+las dos cadenas de cada texto dentro y elegía en marcha, y eso costaba
+**16.784 bytes** de una flash que estaba llena.
+
+      imagen                   tamaño    libres
+      bilingüe (como estaba)   491.304      216
+      450/UPD_ES.BIN           474.520   17.000
+      450/UPD_EN.BIN           473.852   17.668
+
+- **Cuatro ficheros: una carpeta por chip, un fichero por idioma.** Copias
+  el tuyo al pincho **sin renombrarlo** y reinicias. Equivocarse de carpeta
+  no rompe nada: la cabecera lleva la marca del chip y el cargador rechaza
+  la que no le toca.
+- **El botón de Idioma desaparece**, porque ya no hay nada que alternar. El
+  hueco que deja en Ajustes queda libre para otra cosa.
+- Si grabas la imagen que no era, se arregla grabando la otra.
+
+**El cargador se queda con 928 bytes libres en vez de 32.** La tabla de
+arranque del panel guardaba 367 pasos a cuatro bytes cuando las otras dos
+ramas ya los guardaban por rachas; pasada al mismo formato son 555 bytes en
+vez de 1.468. **Lo que sale al bus del panel no cambia ni un byte**, y eso
+está comprobado paso a paso contra la secuencia sacada del cargador de
+fábrica.
+
+**La pantalla de RWM te dice ahora el ajuste que va a hacer, antes de
+hacerlo.** Es lo que pedía el usuario que propuso la emisora, y tenía
+razón: RWM **no manda la hora**, manda el borde del minuto, y Aplicar
+redondea al minuto más cercano. Si tu reloj iba más de medio minuto
+desviado, te pone el minuto que no es y se queda tan ancho.
+
+- Ahora pone «pulsa Aplicar: pone minuto y segundo, **ajuste -12,4 s**», que
+  es exactamente lo que va a corregir.
+- Y si el ajuste se acerca a la media vuelta, avisa: «**CUIDADO, tu reloj va
+  casi medio minuto**». Ahí es donde el redondeo puede irse al minuto de al
+  lado.
+- La forma de usarlo: pon la hora bien **una vez** contra una referencia
+  fiable y después aplica RWM tan a menudo como puedas.
+
+**Y un pulso largo que no toca ya no se cuela por borde de minuto.** Si el
+compás está cogido, la radio sabe cuándo toca el borde y desprecia lo que
+caiga fuera de la ventana. Antes, una interferencia que pegara dos pulsos a
+mitad de minuto movía el reloj casi un minuto entero.
+
+El manual explica además qué hace la radio con los desvanecimientos: **nada**.
+No toca el reloj nunca por su cuenta; si pierde la señal lo dice y el reloj
+sigue con su cuarzo hasta que vuelva.
+
+**El reloj se calibra solo.** Pedido por el mismo usuario de RWM, y hacía
+falta: el cristal de 32.768 Hz de la radio se va unas decenas de ppm, o sea
+**dos o tres segundos al día**. Para mirar la hora da igual; para FT8 y
+WSPR, con ranuras de quince segundos clavadas a UTC, no.
+
+- Cada vez que pones el reloj en hora con una fuente buena —RWM, DCF77,
+  ALS162, el RDS o el teclado en punto— la radio apunta lo que el reloj
+  marcaba un instante antes. Eso es todo lo que el cristal se ha desviado.
+- Con el error y el tiempo **sumados de varias puestas en hora** sale la
+  deriva, y se le mete **al propio RTC**, que sabe corregirse solo. No hay
+  nada que tocar y no hace falta ordenador.
+- Medido en el banco, con un cristal de 37,5 ppm: **de 3,24 segundos al día
+  a 0,026** en cuatro días.
+- Tarda unos días y la fila RTC de Información te dice cuántos faltan.
+  **Corregir el reloj a diario no estorba: ayuda**, porque el tiempo se
+  suma entre todas las correcciones.
+- Se guarda en CONFIG.CSV, así que esto se hace una vez en la vida de la
+  radio. Y si alguna vez pones la hora con una hora de error, esa medida se
+  descarta sola en vez de estropear la calibración.
+
+**La flash queda en 475.788** (15.732 libres) en la imagen española.
+
+### What's new
+
+**Fixed: RWM would not lock on the air.** Reported with a photo —9996 kHz,
+S9, plenty of signal and the screen stuck on «Irregular keying»—. It was not
+a sensitivity problem: the decoder was **comparing the envelope without
+filtering it**, so a single noise sample above the threshold opened a false
+pulse. About thirty of them in every gap of the slow train.
+
+- It now filters before deciding, with a pole chosen by **measuring** both
+  trains at once: 30 Hz, because any lower eats the 20 ms pulses of the fast
+  train and any higher lets noise through.
+- **Both trains go from surviving 0.10 of noise to surviving 0.50**, about
+  fourteen decibels more margin. And on noise alone it still refuses to
+  invent a minute edge, which is the one thing it must never do.
+- While there: the patch that rejoins a pulse bitten by noise was wrong in
+  two ways. It lost the reference needed to measure the beat, and it stayed
+  anchored to the first pulse, stretching it without end. With 0.2 of noise
+  that meant 327 rejoins and not one beat recognised.
+
+**Fixed: the RWM screen told half the story.** It said «only sends the
+minute edge, :10 to :30». RWM's cycle repeats every **half** hour, so the
+trains fall on **:10-:30 and again on :40-:00**. The photo was taken at :56
+—inside the 10 Hz train— and the radio was telling the viewer there was
+nothing to hear. Corrected on the radio and in the manual.
+
+**The RWM bench goes from seven tests to nine.** The missing one measures
+how much noise the **10 Hz** train survives on its own: without it, a filter
+that improves the slow train and kills the fast one would have looked like
+the best of the lot. The other emits the cycle in the order it arrives off
+the antenna —carrier, silence, Morse and then the train—, which is how it is
+actually used.
+
+**And the one that matters most: it now filters before detecting, not
+after.** Raised by the author of the RWM PC program while explaining that
+his gets the noise down to 300 Hz before counting pulses. The detail of his
+chain does not carry over —there is no beat tone here— but the substance
+does: the radio was detecting with the whole 4 kHz of the channel filter
+inside.
+
+- Averaging magnitudes does not fix that, for a reason of principle: an
+  envelope detector is **non-linear**, so below a certain signal-to-noise it
+  does not merely pass the excess noise, it **converts** it into amplitude
+  noise. Once converted, no later filter removes it. The narrowing has to
+  happen first.
+- RWM now feeds from I and Q —the same pipe ALS162 and RBU already used—
+  with a complex low-pass ahead of the magnitude. **+10.9 dB measured.**
+- The pole sits at 200 Hz and not at 40, where the bench looks best: at 40
+  Hz with the dial 100 Hz off it ends up **worse than not filtering at
+  all**. A radio's dial is turned by a person.
+- A warning in case you try it: **the bandwidth shown on screen (BW 0-6.0k)
+  does nothing for this**, because it is the audio filter and the decoder
+  taps ahead of it.
+
+**And the filter no longer assumes where the carrier is: it finds it.** A
+narrow filter centred on DC assumes the dial is too, and it never is —the
+crystal drifts with temperature and the knob is turned by a person—. The
+filter now centres itself **without a single angle**: a carrier's rotation
+per sample is each sample times the conjugate of the previous one, and noise
+cancels itself out of that sum because it does not resemble itself. No sine,
+no cosine, no arctangent anywhere in the path.
+
+- **+12.0 dB on both trains**, and flat with the dial off by up to 800 Hz.
+  Anyone whose tuning is not exact no longer pays for it.
+- This answers "it has to be received in USB" at the root: a bandpass
+  centred on the carrier is a bandpass centred on the carrier, whether you
+  get there by moving the dial down 1 kHz or by doing it at baseband.
+
+**Fixed a bug that could only be found by reading the standard.** Report
+**ITU-R TF.2487-0** says RWM's pulse trains end at :19:55 and :29:55, and
+that the station also **skips seconds 56 to 59** of minutes 9, 14, 19, 24,
+29, 39, 44, 49, 54 and 59. So right before every minute edge there are
+**five seconds with no pulse at all, on purpose**. The radio lost the beat
+across that gap and then **rejected the edge** — precisely on the minutes
+the station marks, which are the only ones any use for setting the clock.
+No bench would have found it: the test signal was written by us, and we did
+not know about the gap.
+
+**And RWM no longer depends on the demodulation mode.** It decodes in AM, in
+SAM and in both sidebands. The block feeding the decoder lived inside the AM
+branch for no reason: I and Q are already at baseband and filtered before
+the mode matters at all.
+
+- To **hear** RWM you do need sideband: it is a keyed carrier and in AM it
+  makes no sound. You can now select USB and move the dial 1 kHz down to
+  listen to the 1000 Hz beat **without the decoder noticing**, because the
+  filter centres itself on the carrier.
+- Measured at exactly that offset: **1.2 dB of toll** against AM on
+  frequency, and still +10.9 dB over what was there. Both ways work.
+
+**And the real bug, the one behind all three reports: the RWM screen never
+repainted.** The third photo showed the whole thing — «RWM 4996 kHz, Rusia»
+at the top and **«Searching for RDS»** in the middle, with the bars frozen.
+
+The function that fills that screen for RWM did everything right and
+**returned without drawing**. The frequency and the station button did
+change, because something else paints those, so the radio showed an
+impossible mixture: the new station at the top and the previous one's lines
+in the middle. Touching the screen brought up the correct content, because
+the touch handler does repaint — which is why it sometimes seemed to work.
+
+**The decoder had been working from day one; what was not working was
+showing it.** None of the 308 benches could see it: they all measure
+decoders. Now there is one that measures screens, and it demands that all
+three branches of that screen paint it.
+
+**The bootloader moves to `v2.20` and accepts three names:** `UPDATE.BIN`,
+`UPD_ES.BIN` and `UPD_EN.BIN`. It is the first step towards splitting the
+firmware into one image per language, so nobody has to rename by hand and
+end up flashing the wrong one. **`UPDATE.BIN` still works and comes
+first**: an older bootloader knows only that name, and being unable to
+update at all is worse than any convenience. With several on the disk the
+same one always wins, by list and not by whatever order Windows copied them.
+
+**One binary per language: from 216 free bytes to 17,000.** The radio
+carried both strings of every text inside and picked at run time, and that
+cost **16,784 bytes** of a flash that was full.
+
+      image                    size      free
+      bilingual (as it was)    491,304      216
+      450/UPD_ES.BIN           474,520   17,000
+      450/UPD_EN.BIN           473,852   17,668
+
+- **Four files: one folder per chip, one file per language.** Copy yours to
+  the stick **without renaming it** and reboot. Picking the wrong folder
+  breaks nothing: the header carries the chip mark and the bootloader
+  rejects the one that is not its own.
+- **The Language button is gone**, because there is nothing left to switch.
+  The slot it frees in Settings is now available for something else.
+- Flash the wrong image and you fix it by flashing the other.
+
+**The bootloader now has 928 free bytes instead of 32.** The panel
+start-up table stored 367 steps at four bytes each, while the other two
+branches already stored theirs in runs; moved to the same format it is 555
+bytes instead of 1,468. **Not one byte of what reaches the panel bus
+changes**, and that is checked step by step against the sequence captured
+from the factory bootloader.
+
+**The RWM screen now tells you the correction it is about to make, before
+making it.** This is what the user who proposed the station asked for, and
+he was right: RWM **does not send the time**, it sends the minute edge, and
+Apply rounds to the nearest minute. If your clock was more than half a
+minute out, it sets the wrong minute and looks perfectly happy about it.
+
+- It now reads «press Apply: sets minute and second, **by -12.4 s**», which
+  is exactly what it will correct.
+- And if the correction approaches half a turn it warns: «**CAREFUL, your
+  clock is nearly half a minute out**». That is where the rounding can land
+  on the neighbouring minute.
+- How to use it: set the time properly **once** against a trusted reference
+  and then apply RWM as often as you can.
+
+**And a long pulse that is not due no longer slips through as a minute
+edge.** With the beat locked, the radio knows when the edge is due and
+discards anything outside the window. Before, interference gluing two
+pulses together mid-minute moved the clock by nearly a whole minute.
+
+The manual also explains what the radio does about fading: **nothing**. It
+never touches the clock on its own; if it loses the signal it says so and
+the clock runs on its crystal until the signal returns.
+
+**The clock calibrates itself.** Asked for by the same RWM user, and it was
+needed: the radio's 32,768 Hz crystal drifts by a few tens of ppm, that is
+**two or three seconds a day**. For reading the time that hardly matters;
+for FT8 and WSPR, with fifteen-second slots pinned to UTC, it does.
+
+- Every time you set the clock from a good source —RWM, DCF77, ALS162, RDS
+  or the keypad on the minute— the radio notes what the clock was reading
+  an instant before. That is everything the crystal has drifted.
+- From the error and the time **added up across several settings** comes
+  the drift, handed **to the RTC itself**, which knows how to correct
+  itself. Nothing to adjust, and no computer needed.
+- Measured on the bench with a 37.5 ppm crystal: **from 3.24 seconds a day
+  to 0.026** in four days.
+- It takes a few days and the RTC row in Information tells you how many are
+  left. **Setting the clock daily does not get in the way: it helps**,
+  because the time adds up across all the corrections.
+- It is saved in CONFIG.CSV, so this happens once in the life of the radio.
+  And if you ever set the time an hour out, that measurement discards
+  itself instead of spoiling the calibration.
+
+**Flash now stands at 475,788** (15,732 free) on the Spanish image.
+
+---
+
 ## V6.77 · 2026-11-13
 
 ### Qué cambia

@@ -48,6 +48,26 @@
 #define UDG_ROWS_MAX 24
 
 /*
+ * Lo que vale `col_bandera` cuando la tabla no lleva banderas, que es lo
+ * normal. Es CERO a proposito: `s_digi` es una estructura estatica que
+ * cada modo rellena a trozos, y no hay un sitio comun por donde pasen
+ * todos antes de pintar. Con un 0xFF de "ninguna", el unico modo que
+ * pusiera la bandera se la dejaria puesta a los demas, o peor: los modos
+ * que no la tocan arrancarian con un cero que querria decir "la columna
+ * 0 lleva bandera". Contando desde 1, el valor de arranque YA es el
+ * bueno y ningun modo tiene que acordarse de apagarla.
+ */
+#define UDG_SIN_BANDERA 0U
+
+/*
+ * Lo que vale `fila_pais[i]` cuando ese renglon no tiene pais. Es el mismo
+ * numero que DXCC_SIN_PAIS de dxcc.h, y esta repetido aqui a proposito:
+ * ui_digi.c no sabe de paises ni tiene por que incluir dxcc.h. Quien llena
+ * la tabla comprueba que los dos valen igual.
+ */
+#define UDG_SIN_PAIS 0xFFU
+
+/*
  * CABECERA DEL PANEL - 22/09/2026. Los ppm y el boton de borrar parpadeaban.
  *
  * Parpadeaban por donde estaban, no por como se dibujaban. Los dos vivian
@@ -217,6 +237,42 @@ typedef struct {
     const int16_t *cols;            /* 0 = sin columnas: renglon corrido */
     uint8_t        ncols;
 
+    /*
+     * LA COLUMNA QUE LLEVA BANDERA - 05/12/2026, pedido por el usuario.
+     *
+     * `col_bandera` es cual de las columnas es el pais, CONTADA DESDE 1
+     * -ver UDG_SIN_BANDERA para el porque-. En esa columna se pinta
+     * PRIMERO EL NOMBRE Y DETRAS LA BANDERA, todo pegado a la derecha,
+     * que es como se pidio.
+     *
+     * La bandera no sale del texto del renglon sino de `fila_pais[]`: el
+     * renglon trae el NOMBRE, y volver del nombre al indice son 153
+     * comparaciones que no se pueden pagar por fotograma. Quien llena
+     * `fila[]` llena tambien esto, en el mismo bucle.
+     *
+     * Y LA PINTA QUIEN SE LA DA, no este fichero. `bandera` es una funcion
+     * que el dueno de la tabla pone -en la radio, la de bandera.c- y con
+     * ella a 0 la columna se pinta como cualquier otra. Es asi y no
+     * llamando a bandera.c directamente por dos motivos:
+     *
+     *   - ui_digi.c es una tabla, no un lector de BD.BIN. Lo unico que
+     *     tiene que saber de una bandera es que mide `bandera_w` y que se
+     *     pinta llamando a algo.
+     *   - y practico: media docena de bancos enlazan ui_digi.c sueltos.
+     *     Colgarle bandera.c -que cuelga de zona_alta.c, que cuelga de la
+     *     flash serie- obliga a tocarlos todos para que sigan enlazando,
+     *     y un banco que no compila es un banco que se acaba borrando.
+     *
+     * `bandera_w` es lo que se reserva A LA DERECHA del nombre: la bandera
+     * mas el aire que la separa de el. Con `bandera` a 0 no se reserva
+     * nada y el nombre va pegado al borde, que es lo que hacia antes.
+     */
+    uint8_t        col_bandera;              /* columna+1; 0 = ninguna */
+    uint8_t        fila_pais[UDG_ROWS_MAX];  /* UDG_SIN_PAIS = sin bandera */
+    uint8_t      (*bandera)(gfx2_surf_t *s, int16_t x, int16_t y,
+                            uint8_t pais);
+    int16_t        bandera_w;
+
     /* Renglon de titulos, en gris y con una raya debajo. Se pinta entre la
      * cabecera de botones y los renglones, y ocupa uno de ellos. 0 = ninguno;
      * lleva sus campos separados por tabulador, igual que los renglones. */
@@ -260,6 +316,24 @@ typedef struct {
     uint8_t      barra_on;          /* 0 = sin barra (y entonces mandan los botones) */
     /* Ancho de la barra. 0 = el de siempre (300). Se acorta para hacerle
      * sitio al tercer boton, que es lo unico que hay a su derecha. */
+/*
+ * EL PRIMER BOTON, MAS ANCHO DE LO NORMAL - 10/12/2026.
+ *
+ * Cero -y es lo normal- quiere decir UDG_BTN_W, los 104 de siempre. Lo
+ * pidio la pantalla de balizas, donde ese boton no lleva un rotulo sino
+ * una ficha: indicativo, pais, azimut y kilometros de la baliza que
+ * sigues.
+ *
+ * Vive AQUI y no en quien llama porque el dibujo y la zona tactil tienen
+ * que salir del mismo numero. Un ancho escrito en main.c y otro en
+ * ui_digi.c es como se consigue un boton que se pinta en un sitio y
+ * responde en otro, que es exactamente el fallo que acaba de costar esta
+ * misma pantalla.
+ *
+ * Solo vale con barra_dcha: con la barra a la izquierda el hueco acaba en
+ * UDG_BAR_X y un boton mas ancho se la comeria. ui_digi.c lo recorta.
+ */
+    int16_t      btn_w;
     int16_t      barra_w;
     uint8_t      barra_v;           /* cuanto lleva */
     uint8_t      barra_max;         /* de cuanto (0 se trata como 1) */

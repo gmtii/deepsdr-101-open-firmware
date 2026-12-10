@@ -172,15 +172,23 @@ static void monta(void) { memcpy(g_chip, plantilla, VOLUMEN); spi_flash_init(); 
 #define NOMBRE_TXT  "update4.bin"
 #endif
 
-/* Deja el fichero de `bytes` bytes, troceado si `trocea`, en la ranura 1. */
-static void pon_update(uint32_t bytes, int trocea)
+/* Deja el fichero de `bytes` bytes, troceado si `trocea`, con el nombre
+ * `n11` y en la ranura `ranura` del directorio. */
+static void pon_update_como(const char *n11, uint32_t bytes, int trocea,
+                            uint32_t ranura)
 {
     uint32_t nclus = (bytes + cluster_bytes() - 1U) / cluster_bytes(), i;
     uint32_t *cl = malloc(nclus * sizeof(uint32_t));
     for (i = 0U; i < nclus; i++) { cl[i] = 2U + i; }
     if (trocea) { baraja(cl, nclus); }
-    pon_fichero(NOMBRE_DIR, cl, nclus, fichero, bytes, 1U);
+    pon_fichero(n11, cl, nclus, fichero, bytes, ranura);
     free(cl);
+}
+
+/* Deja el fichero de `bytes` bytes, troceado si `trocea`, en la ranura 1. */
+static void pon_update(uint32_t bytes, int trocea)
+{
+    pon_update_como(NOMBRE_DIR, bytes, trocea, 1U);
 }
 
 /*
@@ -242,16 +250,24 @@ static int imagen_igual(uint32_t n)
     return memcmp(m, fichero, n) == 0;
 }
 
-static int hay_update(void)
+/* Si sigue en el directorio un fichero con ese nombre 8.3 de once
+ * caracteres. Con tres nombres aceptados hay que poder preguntar por uno
+ * concreto: el cargador tiene que borrar EL QUE GRABO y no otro. */
+static int hay_update_en_disco(const char *n11)
 {
     uint32_t r, s = (datos() - raiz()) / 32U;
     for (r = 0U; r < s; r++) {
         const uint8_t *e = &g_chip[raiz() + r * 32U];
         if (e[0] == 0x00U) { return 0; }
         if (e[0] == 0xE5U) { continue; }
-        if (memcmp(e, NOMBRE_DIR, 11) == 0) { return 1; }
+        if (memcmp(e, n11, 11) == 0) { return 1; }
     }
     return 0;
+}
+
+static int hay_update(void)
+{
+    return hay_update_en_disco(NOMBRE_DIR);
 }
 
 int main(int argc, char **argv)
@@ -515,6 +531,80 @@ int main(int argc, char **argv)
         di("con la pila fuera del TCM NO arranca", r == CARGA_SIN_APP, cargador_porque_txt(r));
         free(malo);
     }
+
+#ifdef CARGA_CAB_MAGIA
+    /*
+     * ---- LOS TRES NOMBRES - 16/11/2026 --------------------------------
+     *
+     * El firmware se parte en una imagen por idioma, asi que el cargador
+     * acepta UPDATE.BIN, UPD_ES.BIN y UPD_EN.BIN. Lo que se comprueba aqui
+     * es lo que puede salir mal de verdad:
+     *
+     *   1. que los nombres nuevos se encuentren;
+     *   2. que UPDATE.BIN SIGA funcionando -un cargador que lo perdiera
+     *      dejaria tirado a todo el que no pueda actualizar el cargador-;
+     *   3. que con dos en el disco gane SIEMPRE el mismo, y no el que
+     *      Windows copiara primero;
+     *   4. y que se borre EL QUE SE GRABO. Si se borrara otro, el fichero
+     *      se quedaria puesto y la radio se regrabaria en cada arranque,
+     *      que es el fallo que este cargador ya tuvo una vez.
+     *
+     * Un nombre que no esta en la lista tiene que seguir sin mirarse.
+     */
+    {
+        static const struct { const char *d11; const char *txt; } k_n[] = {
+            { "UPDATE  BIN", "UPDATE.BIN" },
+            { "UPD_ES  BIN", "UPD_ES.BIN" },
+            { "UPD_EN  BIN", "UPD_EN.BIN" }
+        };
+        unsigned k;
+        char que[80];
+
+        printf("\n  los tres nombres que acepta el cargador\n");
+        for (k = 0U; k < sizeof k_n / sizeof k_n[0]; k++) {
+            w25q_reset(); monta(); fmc_sim_reset();
+            pon_update_como(k_n[k].d11, fichero_n, 0, 1U);
+            r = cargador_arranca(fmc_sim_iface());
+            snprintf(que, sizeof que, "graba desde %s", k_n[k].txt);
+            di(que, r == CARGA_GRABADA, cargador_porque_txt(r));
+            snprintf(que, sizeof que, "y borra %s despues de grabarlo",
+                     k_n[k].txt);
+            di(que, !hay_update_en_disco(k_n[k].d11), 0);
+        }
+
+        /* Uno que no esta en la lista: ni se mira. */
+        w25q_reset(); monta(); fmc_sim_reset();
+        pon_update_como("UPDATE4 BIN", fichero_n, 0, 1U);
+        r = cargador_arranca(fmc_sim_iface());
+        di("UPDATE4.BIN no lo mira nadie", r != CARGA_GRABADA,
+           cargador_porque_txt(r));
+
+        /*
+         * Y LA PREFERENCIA. Los dos nombres puestos, el de MENOS prioridad
+         * en la ranura de delante: si el cargador se quedara con el primero
+         * del DIRECTORIO en vez de con el primero de SU lista, aqui se
+         * veria, porque borraria el que no es.
+         */
+        printf("\n  con dos en el disco manda la lista, no el directorio\n");
+        w25q_reset(); monta(); fmc_sim_reset();
+        pon_update_como("UPD_EN  BIN", fichero_n, 0, 1U);
+        pon_update_como("UPDATE  BIN", fichero_n, 0, 2U);
+        r = cargador_arranca(fmc_sim_iface());
+        di("graba", r == CARGA_GRABADA, cargador_porque_txt(r));
+        di("borro UPDATE.BIN, que es el primero de la lista",
+           !hay_update_en_disco("UPDATE  BIN"), 0);
+        di("y dejo UPD_EN.BIN donde estaba",
+           hay_update_en_disco("UPD_EN  BIN"), 0);
+
+        w25q_reset(); monta(); fmc_sim_reset();
+        pon_update_como("UPD_EN  BIN", fichero_n, 0, 1U);
+        pon_update_como("UPD_ES  BIN", fichero_n, 0, 2U);
+        r = cargador_arranca(fmc_sim_iface());
+        di("con ES y EN gana ES aunque EN este antes en el directorio",
+           r == CARGA_GRABADA && !hay_update_en_disco("UPD_ES  BIN")
+           && hay_update_en_disco("UPD_EN  BIN"), cargador_porque_txt(r));
+    }
+#endif
 
     printf("\n%s (%d fallos)\n\n", fallos ? "HAY FALLOS" : "TODO CORRECTO", fallos);
     return fallos ? 1 : 0;

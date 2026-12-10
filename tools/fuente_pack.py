@@ -64,7 +64,20 @@ import re
 import struct
 import sys
 
-FUENTE_C = 'User/fonts_data.c'
+#
+# *** DESDE EL GUION, NO DESDE DONDE SE LLAME - 30/11/2026. ***
+#
+# Esto era 'User/fonts_data.c' a secas, o sea relativo al directorio desde
+# el que se lanzara. Funcionaba desde la raiz del repositorio y reventaba
+# desde cualquier otro sitio - y el flujo que documenta tools/datos/LEEME.md
+# se ejecuta desde tools/datos/, asi que la orden escrita alli NO ARRANCABA.
+#
+# Es la tercera vez que aparece el mismo fallo en este arbol: cabecera.py y
+# bootsello.py ya lo tenian arreglado de la misma forma, y su comentario del
+# 16/10/2026 lo cuenta. Aqui faltaba.
+#
+FUENTE_C = os.path.join(os.path.dirname(os.path.dirname(
+               os.path.abspath(__file__))), 'User', 'fonts_data.c')
 
 
 def tabla(txt, nombre, patron):

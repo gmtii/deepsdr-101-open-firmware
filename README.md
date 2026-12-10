@@ -13,10 +13,17 @@ repositorio se tomó midiendo y no a ojo.
 > grabar este firmware y volver al firmware original en cualquier momento.
 > No secuestramos ni bloqueamos ningún dispositivo.**
 
-`V6.77` · cargador `v2.19` · **dos binarios, uno por chip**:
-`update.bin` 490.708 B CRC `48DD88F1` (GD32F450VET6, 512 kB) ·
-`update_470.bin` 490.724 B CRC `504DACAA` (GD32F470VGT6, 1024 kB) ·
-**307 comprobaciones en verde, 0 fallos** (`make comprueba`)
+`V6.97` · cargador `v2.20` · **tres idiomas, dos chips**:
+**cuatro imágenes: un chip por carpeta, un idioma por fichero.** Copia la
+de tu chip y tu idioma al pincho **sin renombrarla** y reinicia:
+
+`450/UPD_ES.BIN` 487,200 B CRC `B9A057F8` ·
+`450/UPD_EN.BIN` 486,528 B CRC `72950978` ·
+`450/UPD_RU.BIN` 490,788 B CRC `9C908D40` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 487,216 B CRC `36D0ECFF` ·
+`470/UPD_EN.BIN` 486,552 B CRC `76E42B59` ·
+`470/UPD_RU.BIN` 493,192 B CRC `BFC055E8` (GD32F470VGT6, 1024 kB) ·
+**325 comprobaciones en verde, 0 fallos** (`make comprueba`)
 
 🇬🇧 [English below](#deepsdr-101--open-firmware) · 📘
 [Manual de uso (PDF, ES + EN)](DeepSDR_Reload_Manual-ES-EN.pdf)
@@ -458,22 +465,22 @@ comprobar.
 ## Estado
 
 ```
-  VERSION V6.77          CARGADOR v2.19
+  VERSION V6.97          CARGADOR v2.20
   update.bin  +  update_470.bin      <- 450VET6 (512 kB)  /  470VGT6 (1024 kB)
   customboot.bin  +  customboot_470.bin                   BD.BIN
-  ZONA ALTA  528.384 de  847.872   libre 319.488  (294.909 aviones,
-                                     220.736 emisoras, 5.592 la fuente)
-  FLASH   490.708 de 491.520   libre  812   <- UNA region, sin desvan
-  FLASH 470  490.724 de 1.015.808 libre 525.084 <- el mismo codigo, otro .ld
-  CARGADOR 32.008 de  32.768   libre     760   <- DOS sectores, no tres
-  RAM     195.132 de 196.608   libre   1.476   <- .bss + .data + .noinit
-  RAM 470    195.132 de 458.752  libre 263.620  <- 448 kB contiguos
+  ZONA ALTA  671.744 de  847.872   libre 176.128  (294.909 aviones,
+                                     216.313 emisoras, 5.592 la fuente, 29.424 BAND)
+  FLASH   487.200 de 491.520   libre  4.320   <- UNA region, sin desvan
+  FLASH 470  487.216 de 1.015.808 libre 528.592 <- el mismo codigo, otro .ld
+  CARGADOR 31.772 de  32.768   libre     996   <- DOS sectores, no tres
+  RAM     195.948 de 196.608   libre   660   <- .bss + .data + .noinit
+  RAM 470    195.948 de 458.752  libre 262.804  <- 448 kB contiguos
   TCM      58.864 de  65.536   libre   6.672   <- y eso ES la pila
-  PILA      4.624 de  6.672    margen  2.048 (31%)  <- CON anidamiento
+  PILA      4.680 de  6.672    margen  1.992 (30%)  <- CON anidamiento
   avisos del compilador  0     comprobaciones  todas en verde
 ```
 
-La RAM va al 96,2 % —7.412 bytes libres de 192 kB, los que pone la tabla—, y
+La RAM va al 96,2 % —7.396 bytes libres de 192 kB, los que pone la tabla—, y
 ese margen es más estrecho de lo que parece: el mayor bloque suelto del
 firmware ocupa 60 kB él solo, así que lo que queda no da para un modo nuevo,
 da para un retoque. Cada modo de los últimos meses ha tenido que pagar su
@@ -544,10 +551,18 @@ in this repository was made by measuring rather than by eye.
 > It is also entirely reversible: anyone can flash this firmware and go back
 > to the original one at any time. We do not hold or lock any device.**
 
-`V6.77` · bootloader `v2.19` · **two builds, one per chip**:
-`update.bin` 490,708 B CRC `48DD88F1` (GD32F450VET6, 512 kB) ·
-`update_470.bin` 490,724 B CRC `504DACAA` (GD32F470VGT6, 1024 kB) ·
-**307 checks green, 0 failures** (`make comprueba`)
+`V6.97` · bootloader `v2.20` · **three languages, two chips**:
+**four images: one folder per chip, one file per language.** Copy the one
+for your chip and your language to the stick **without renaming it** and
+reboot:
+
+`450/UPD_ES.BIN` 487,200 B CRC `B9A057F8` ·
+`450/UPD_EN.BIN` 486,528 B CRC `72950978` ·
+`450/UPD_RU.BIN` 490,788 B CRC `9C908D40` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 487,216 B CRC `36D0ECFF` ·
+`470/UPD_EN.BIN` 486,552 B CRC `76E42B59` ·
+`470/UPD_RU.BIN` 493,192 B CRC `BFC055E8` (GD32F470VGT6, 1024 kB) ·
+**325 checks green, 0 failures** (`make comprueba`)
 
 📘 [User manual (PDF, ES + EN)](DeepSDR_Reload_Manual-ES-EN.pdf)
 

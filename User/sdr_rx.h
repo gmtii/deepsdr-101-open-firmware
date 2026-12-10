@@ -111,6 +111,163 @@ uint32_t sdr_rx_get_block_samples(void);
  * actually written this call.
  */
 /*
+ * EL ESPECTRO FINO: 512 MUESTRAS SEGUIDAS SIN TOCAR EL AUDIO.
+ *
+ * sdr_rx_poll_block_iq() entrega UN bloque, que con el bloque pequeno son
+ * 256 muestras y 375 Hz por bin a 96 kHz. Esto entrega 512 SEGUIDAS -dos
+ * medias consecutivas, copiadas por la interrupcion segun llegan- y con
+ * ellas la transformada baja a 187,5 Hz por bin.
+ *
+ * El bloque de audio NO cambia: sigue siendo de 256 y los decodificadores
+ * no se enteran de nada. Lo unico que cambia es lo que se dibuja.
+ *
+ * sdr_rx_par() lo enciende y lo apaga. Apagado no cuesta nada: la
+ * interrupcion ni copia. Solo funciona con el bloque de 256 -en FM ancha
+ * el bloque ya es de 512- y devuelve 0 mientras no haya un par entero.
+ *
+ * i_out y q_out tienen que tener sitio para 512 muestras, que es
+ * SDR_RX_BLOCK_SAMPLES_MAX.
+ */
+void     sdr_rx_par(uint8_t on);
+uint8_t  sdr_rx_par_puesto(void);
+uint32_t sdr_rx_poll_par_iq(int16_t *i_out, int16_t *q_out);
+
+/*
+ * ======================================================================
+ * LA MISMA VENTANA, CON MUESTRA REAL - 07/12/2026.
+ * ======================================================================
+ *
+ * Para el muestreo directo de VLF: con el oscilador parado y las dos
+ * patillas quietas -ver lo_gen_gd32_directo() y User/vlf.h- no hay mezcla,
+ * asi que de los dos canales del convertidor SOLO UNO trae señal. El otro
+ * no lleva la componente en cuadratura de nada: lleva lo que haya en el
+ * brazo del mezclador que quedo cortado.
+ *
+ * `canal` = 0 apagado -I/Q normal, que es como arranca-, 1 el canal
+ * izquierdo, 2 el derecho.
+ *
+ * ----------------------------------------------------------------------
+ * QUE SE ESCRIBE EN LA VENTANA, Y POR QUE NO ES EL CANAL DUPLICADO
+ * ----------------------------------------------------------------------
+ *
+ * Se escribe el canal elegido en I y CERO en Q. Las otras dos opciones se
+ * miraron:
+ *
+ *   - DUPLICARLO en los dos -I = Q = x- no duplica informacion: x+jx es el
+ *     mismo x girado 45 grados y multiplicado por raiz de dos. La
+ *     transformada sale identica en forma, 3 dB mas alta, y el ruido sube
+ *     exactamente lo mismo que la señal porque es el MISMO ruido copiado.
+ *     O sea: ni un dB de relacion señal-ruido, y un espectro que miente
+ *     3 dB hacia arriba respecto al resto de los modos.
+ *   - DEJAR LOS DOS CANALES como vienen es peor: el canal que no lleva
+ *     señal lleva su propio ruido, sin correlacion con el otro, y una I/Q
+ *     con la Q independiente de la I produce un espectro con la mitad
+ *     espejo LLENA DE RUIDO QUE NO ES ESPEJO DE NADA. Justo el adorno que
+ *     el recorte de vlf.h existe para quitar.
+ *
+ * Con Q = 0 lo que entra en la transformada es una señal real honrada: el
+ * espectro sale simetrico por construccion y la mitad que se pinta es la
+ * que lleva la informacion, con su nivel de verdad.
+ *
+ * NO TOCA NI EL AUDIO NI EL TAMAÑO DEL BLOQUE. Esto actua SOLO al copiar a
+ * la ventana de 512, que es memoria aparte. El buffer del DMA se queda como
+ * esta, el gancho del demodulador recibe exactamente las mismas muestras
+ * que recibia, y el bloque sigue siendo de 256.
+ *
+ * CAMBIAR DE CANAL TIRA LA VENTANA QUE HUBIERA, a proposito: una ventana
+ * con la primera mitad de un canal y la segunda del otro no es una señal,
+ * es un escalon en medio, y en una transformada eso sale como un suelo de
+ * ruido falso de punta a punta.
+ */
+void    sdr_rx_par_real(uint8_t canal);
+uint8_t sdr_rx_par_real_puesto(void);
+
+/*
+ * EL CORRECTOR DE ESPEJO, CON INTERRUPTOR - 07/12/2026.
+ *
+ * Arranca ENCENDIDO y asi se queda en todo lo de siempre: esto no cambia
+ * nada del comportamiento actual mientras nadie lo llame.
+ *
+ * Existe por el muestreo directo. iqbal mide el desequilibrio de amplitud y
+ * fase entre I y Q para matar la imagen; con las patillas quietas no hay
+ * par en cuadratura que equilibrar -ver sdr_rx_par_real() justo arriba- y
+ * lo que el lazo mediria son dos canales que ya no llevan la misma señal.
+ * Con eso no corrige: fabrica. Y ademas se ENVENENA, porque el lazo tiene
+ * memoria -su constante de tiempo son 10,9 s a 96 kHz- y los coeficientes
+ * que aprenda ahi se arrastran al volver a un modo normal.
+ *
+ * Quien lo apague al entrar en directo tiene que volver a encenderlo al
+ * salir. Este modulo no lo hace solo: no sabe en que modo esta la radio y
+ * no es su trabajo saberlo.
+ */
+void    sdr_rx_iqbal(uint8_t on);
+uint8_t sdr_rx_iqbal_puesto(void);
+
+/*
+ * ======================================================================
+ * LA MAQUINA DE LA VENTANA, FUERA DE LA INTERRUPCION PARA PODER MEDIRLA.
+ * ======================================================================
+ *
+ * Esta regla estaba escrita dentro de DMA0_Channel3_IRQHandler(), que no se
+ * puede compilar fuera de la radio: arrastra gd32f4xx.h entero. O sea que
+ * la unica parte de la ventana de 512 que puede equivocarse -cuando se
+ * acepta una mitad y cuando se tira el par- no tenia forma de medirse.
+ *
+ * Puesta aqui como `static inline`, la interrupcion la usa tal cual y
+ * deepsdr-ui/sim/vlf_ventana.c la compila sin tocar hardware. Es el mismo
+ * reparto que lo_gen_gd32.h hace con la aritmetica del temporizador, y por
+ * la misma razon.
+ *
+ * LO QUE LA REGLA TIENE QUE GARANTIZAR, que es lo que el banco mide:
+ *   - solo se publica un par formado por la PRIMERA mitad seguida de la
+ *     SEGUNDA, que es el unico que va seguido en el tiempo;
+ *   - una mitad perdida, un bloque marcado como roto o un cambio de tamaño
+ *     de bloque dejan la ventana a cero y se vuelve a empezar;
+ *   - y una ventana ya completa NO se pisa: mientras vale LLENA la
+ *     interrupcion no escribe en ella, y el unico que la suelta es el que
+ *     la lee.
+ */
+#define SDR_PAR_VACIA    0U   /* nada montado */
+#define SDR_PAR_MEDIA    1U   /* la primera mitad puesta */
+#define SDR_PAR_LLENA    2U   /* ventana completa y RESERVADA para el lector */
+
+/* Las banderas de `que`: como llega esta mitad. */
+#define SDR_PAR_PEDIDA   0x01U /* la ventana esta encendida (sdr_rx_par(1)) */
+#define SDR_PAR_MITAD    0x02U /* hay de verdad una mitad recien terminada */
+#define SDR_PAR_PEQUENO  0x04U /* el bloque activo es el de 256 muestras */
+#define SDR_PAR_ROTA     0x08U /* el chequeo marco ESTE bloque como corrupto */
+#define SDR_PAR_SEGUNDA  0x10U /* la mitad terminada es la SEGUNDA, no la primera */
+
+/*
+ * Devuelve el estado siguiente y deja en `*copia` que hay que copiar:
+ * 0 nada, 1 la primera mitad, 2 la segunda.
+ *
+ * QUIEN LLAME COPIA PRIMERO Y GUARDA EL ESTADO DESPUES. El orden no es un
+ * detalle: el lector publica en cuanto ve SDR_PAR_LLENA, asi que subir el
+ * estado antes de terminar de copiar le entregaria media ventana.
+ */
+static inline uint8_t sdr_rx_par_paso(uint8_t estado, uint8_t que,
+                                      uint8_t *copia)
+{
+    const uint8_t hacen_falta = (uint8_t)(SDR_PAR_PEDIDA | SDR_PAR_MITAD
+                                          | SDR_PAR_PEQUENO);
+
+    *copia = 0U;
+    if ((que & hacen_falta) != hacen_falta) { return SDR_PAR_VACIA; }
+    if (estado == SDR_PAR_LLENA)            { return SDR_PAR_LLENA; }
+    if ((que & SDR_PAR_ROTA) != 0U)         { return SDR_PAR_VACIA; }
+    if ((que & SDR_PAR_SEGUNDA) == 0U) {
+        *copia = 1U;
+        return SDR_PAR_MEDIA;
+    }
+    if (estado == SDR_PAR_MEDIA) {
+        *copia = 2U;
+        return SDR_PAR_LLENA;
+    }
+    return SDR_PAR_VACIA;
+}
+
+/*
  * `max_n` ES NUEVO - 24/10/2026, revision de los 192 kHz.
  *
  * Esto desentrelaza el bloque entero EN EL BUCLE PRINCIPAL, y a 192 kHz el

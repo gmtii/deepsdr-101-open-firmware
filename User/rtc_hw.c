@@ -1,5 +1,6 @@
 #include "rtc_hw.h"
 #include "rtc_cal.h"
+#include "rtc_deriva.h"
 #include "gd32f4xx.h"
 
 /*
@@ -223,6 +224,27 @@ void rtc_hw_set(const rtc_hw_datetime_t *dt)
     s_sucio     = 1U;
     s_seq++;
     marca_sincronizado();
+}
+
+/*
+ * La deriva al registro de calibracion fina. Ver rtc_hw.h y rtc_deriva.h.
+ *
+ * La ventana de 32 segundos y no la de 8 o 16: es la mas larga, o sea la
+ * que reparte los pulsos quitados de forma mas fina. Aqui no hay prisa
+ * -esto se escribe una vez cada varios dias- y lo que interesa es que el
+ * segundero no pegue saltos visibles.
+ */
+bool rtc_hw_deriva_pon(int32_t ppm_x100)
+{
+    uint16_t cmsk;
+    uint8_t  mas;
+
+    if (!rtc_deriva_registro(ppm_x100, &cmsk, &mas)) { return false; }
+
+    return rtc_smooth_calibration_config(RTC_CALIBRATION_WINDOW_32S,
+                                         mas ? RTC_CALIBRATION_PLUS_SET
+                                             : RTC_CALIBRATION_PLUS_RESET,
+                                         (uint32_t)cmsk) == SUCCESS;
 }
 
 bool rtc_hw_apply_shift(bool add_one_second, uint16_t subsecond_fraction)

@@ -69,6 +69,17 @@
 #include "banco.h"
 #include "iqancho.h"
 #include "armonico.h"
+#include "baliza.h"
+#include "modulo.h"
+#include "vlf.h"
+/*
+ * rtc_cal.h FALTABA - 06/12/2026. main.c llama a rtc_cal_epoca() en la
+ * pantalla de la hora y no incluia su cabecera: el compilador se la
+ * inventaba devolviendo int. En este chip int y uint32_t miden lo mismo,
+ * asi que funcionaba de carambola; con otro compilador, o con una funcion
+ * que devuelva algo de 64 bits, no.
+ */
+#include "rtc_cal.h"
 #include "lo_gen_gd32.h"
 #include "nb.h"
 #include "semibanda.h"   /* semibanda_reset() - ver cadena_olvida() */
@@ -91,6 +102,7 @@
 #include "rds_pi.h"
 #include "reloj.h"
 #include "rtc_hw.h"   /* el RTC de hardware - ver reloj_ahora_ms() */
+#include "rtc_deriva.h" /* la deriva del cristal - ver reloj_anclar() */
 #include "navtex.h" /* decodificador de NAVTEX (SITOR-B) - ver k_demod_modes[] */
 #include "wefax.h"  /* facsimil meteorologico - ver k_demod_modes[] y fax_panel_*() */
 #include "wfx_recoloca.h" /* recolocar la carta al acabarla - 20/10/2026 */
@@ -101,6 +113,16 @@
 #include "ax25.h"
 #include "dsc.h"   /* paquete APRS - el unico que va en FM, no en banda lateral */
 #include "ft8_modo.h"  /* FT8 - ver k_demod_modes[] y ft8_poll() */
+#include "dxcc.h"      /* el pais de cada renglon de FT8 */
+#include "bandera.h"   /* y su bandera, de BD.BIN */
+
+/*
+ * Los dos "no se sabe" tienen que ser el mismo numero: ui_digi.c no
+ * incluye dxcc.h -no sabe de paises- y lleva su propia copia. Si alguien
+ * cambia uno, esto no compila, que es lo que se quiere.
+ */
+_Static_assert(UDG_SIN_PAIS == DXCC_SIN_PAIS,
+               "UDG_SIN_PAIS y DXCC_SIN_PAIS tienen que valer igual");
 #include "hfdl_modo.h" /* HFDL - ver k_demod_modes[] y hfdl_modo_poll() */
 #include "wspr_modo.h" /* WSPR - ver k_demod_modes[] y wspr_modo_poll() */
 #include "ais_modo.h"  /* AIS  - ver k_demod_modes[] y ais_modo_poll()  */
@@ -799,8 +821,41 @@ static void menu_detail_value_redraw(void);
  * el bloque que restaura los ajustes los necesita para recortar vfo_hz, y
  * son dos numeros: dejarlos abajo obligaba a repetirlos.
  */
-#define TUNE_MIN_HZ 30000UL
-#define TUNE_MAX_HZ 180000000UL
+/*
+ * EL SUELO DEL DIAL BAJA A 10 kHz - 07/12/2026, con el muestreo directo.
+ *
+ * Y NO ES UN SUELO UNICO, que es lo que hay que saber de esta constante:
+ * aqui esta el absoluto, el mas bajo que la radio admite, pero el que de
+ * verdad se aplica en cada momento lo decide vlf_clamp() mirando la tasa.
+ * Con 48 o 192 kHz puestos el suelo sigue siendo 30 kHz, porque por ese
+ * camino la resta de la intermedia se iria por debajo de cero. Los 10 kHz
+ * solo existen a 96 kHz y sin FM ancha, que es donde entra el directo.
+ *
+ * El invariante viejo -TUNE_MIN_HZ > DEMOD_IF_OFFSET_HZ- ya no lo sostiene
+ * esta constante, lo sostiene vlf_clamp(). Lo mide sim/vlf_regla.c.
+ */
+#define TUNE_MIN_HZ VLF_MIN_HZ
+/*
+ * ======================================================================
+ * EL TECHO SUBE A 480 MHz - 06/12/2026, por un usuario del proyecto.
+ * ======================================================================
+ *
+ * Eran 180 MHz, que es hasta donde llega el oscilador en cuadratura y
+ * hasta donde cubre el banco de filtros de entrada. Por encima se recibe
+ * por el TERCER ARMONICO del oscilador: con el dial en 435 el oscilador
+ * esta en 145 y lo que mezcla es 3 x 145. Ver armonico.h, "RECIBIR *POR*
+ * EL ARMONICO", que es donde esta el porque entero y lo que NO arregla.
+ *
+ * No hay que abrir la radio ni soldar nada: es division entera y dar la
+ * vuelta a la I/Q.
+ *
+ * *** AQUI NO HAY NINGUNA MEDIDA NUESTRA. *** Lo de 70 cm lo confirmo
+ * quien lo trajo, con generador y con una baliza de 1 mW a 2 km, en SU
+ * radio. La sensibilidad del tramo ampliado esta SIN MEDIR y las
+ * respuestas espurias son seguras, no probables. Esta casa no firma un
+ * numero de sensibilidad que no ha medido en antena.
+ */
+#define TUNE_MAX_HZ 480000000UL
 
 static float   s_db_frame[FFT_BINS_IQ]; /* crudo: lo que baja a la cascada */
 static float   s_db_traza[FFT_BINS_IQ]; /* suavizado: lo que se dibuja */
@@ -819,6 +874,173 @@ static float   s_db_traza[FFT_BINS_IQ]; /* suavizado: lo que se dibuja */
  * tiene que verse distinto del bloque real y configurarse.
  */
 static uint32_t s_fft_bins = FFT_BINS_IQ;
+
+/*
+ * EL ESPECTRO FINO: 512 BINS EN VEZ DE 256 - 07/12/2026.
+ *
+ * Apagado por omision y guardado en los ajustes. Lo que hace y lo que
+ * cuesta esta delante de sdr_rx_par(), en sdr_rx.h; aqui solo vive el
+ * interruptor y la regla de cuando se puede usar, que es
+ * espectro_fino_vale().
+ */
+static uint8_t s_rbw_fina;
+
+/*
+ * EL MUESTREO DIRECTO DE VLF - 07/12/2026. Ver User/vlf.h, que es donde
+ * vive la regla entera y donde esta escrito por que el techo son 43 kHz.
+ *
+ * s_vlf es "ahora mismo se esta muestreando directo", lo pone apply_lo_tune()
+ * y no se guarda: sale de donde este el dial.
+ *
+ * s_vlf_sonda SI se guarda, y es la unica parte de esto que es un
+ * interruptor DE MEDIR y no de escuchar: cual de las ocho combinaciones de
+ * patillas y canal del convertidor deja pasar la antena NO SE SABE, y no se
+ * puede saber leyendo. Se averigua con antena, recorriendolas desde la fila
+ * "Cuadratura I/Q" de Informacion. Nace en cero, que es la primera.
+ */
+static uint8_t s_vlf;
+static uint8_t s_vlf_sonda = VLF_SONDA_BUENA;
+
+/* Los modulos que hay en el disco. Se relee al abrir la rejilla de modos y
+ * no en cada cuadro: es una lectura de la flash SPI. */
+static spi_mod_t s_mod[SPI_MOD_TOPE];
+static uint8_t   s_mod_n;
+static uint8_t   s_mod_hay;     /* 1 = la carpeta Mod existe aunque este vacia */
+
+static void mod_relee(void)
+{
+    s_mod_n = spi_flash_mod_lista(s_mod, (uint8_t)SPI_MOD_TOPE, &s_mod_hay);
+}
+
+/* El modo de balizas: no decodifica nada, solo dice quien emite ahora.
+ * Ver User/baliza.h y la fila NCDXF de k_demod_modes[]. */
+static uint8_t s_bal_on;
+/*
+ * EL BOTON ROTA ENTRE LAS CINCO BALIZAS QUE ESTAN EN EL AIRE - 10/12/2026.
+ *
+ * Esto se ha hecho de dos maneras y la primera estaba mal, asi que queda
+ * escrito el porque.
+ *
+ * El sistema NCDXF es un reloj: dieciocho balizas, cinco frecuencias,
+ * ranuras de diez segundos. En CADA INSTANTE hay exactamente CINCO
+ * emitiendo -una por banda- y TRECE calladas, y cada diez segundos las
+ * cinco cambian.
+ *
+ * La primera version dejaba elegir UNA DE LAS DIECIOCHO y perseguirla.
+ * Suena mejor y en la mano es peor: trece de cada dieciocho toques caen
+ * en una baliza callada, y entonces el dial no se mueve. O sea que el
+ * boton "no hacia nada" la mayoria de las veces, que es justo lo que se
+ * dijo de el.
+ *
+ * Asi que lo que rota son LAS CINCO QUE SE PUEDEN OIR AHORA. Se guarda la
+ * banda -son cinco, 0..4- y la baliza sale de ella: `s_bal_sel` es
+ * siempre `baliza_en(s_bal_frec, ahora)`. Cada toque cambia de banda, o
+ * sea que SIEMPRE cambia la frecuencia, y cada toque cae en una baliza
+ * distinta, que es lo que se pidio.
+ *
+ * Y cada diez segundos la baliza de tu banda cambia sola. El dial no se
+ * mueve -sigues en la misma banda-, lo que cambia es la ficha del boton y
+ * la marca del mapa. De eso se encarga bal_sigue().
+ */
+static uint8_t s_bal_frec;      /* 0..4, la banda elegida */
+static uint8_t s_bal_sel;       /* 0..17, quien emite AHI ahora mismo */
+static uint8_t s_bal_ranura = 0xFFU;  /* la ranura que ya se ha mirado */
+static char    s_bal_fila[BALIZA_FRECS][48];
+/* "17:53:15 UTC" y su cero. */
+static char    s_bal_chip[16];
+/* "4U1UN  Naciones Unidas  262\xB0  4643 km" y su cero: la ficha entera
+ * del boton. El pais mas largo de las dieciocho es "Naciones Unidas". */
+static char    s_bal_btn[48];
+#define BAL_TONO_HZ 700UL   /* el tono de CW: donde cae la baliza en USB */
+static uint8_t bal_modo_activo(void) { return s_bal_on; }
+static uint8_t pega_txt(char *d, uint8_t k, uint8_t n, const char *t);
+static uint8_t pega_num(char *d, uint8_t k, uint8_t n, uint32_t v);
+/* Lo mismo pero SIEMPRE con dos cifras, para un reloj: las 9:05 son
+ * "09:05" y no "9:5". */
+static uint8_t pega_num2(char *d, uint8_t k, uint8_t n, uint32_t v);
+
+/*
+ * LA HORA UTC EN SEGUNDOS DEL DIA, que es lo unico que le hace falta a
+ * baliza.h. El reloj de la radio va en hora local, asi que se le resta el
+ * huso; la vuelta del dia se arregla sumando o restando las 24 horas.
+ */
+static uint32_t bal_utc_seg(void)
+{
+    rtc_hw_datetime_t dt;
+    int32_t seg;
+
+    rtc_hw_get(&dt);
+    seg = (int32_t)dt.hour * 3600 + (int32_t)dt.minute * 60 + (int32_t)dt.second
+          - (int32_t)hora_huso() * 60;
+    while (seg < 0)       { seg += 86400; }
+    while (seg >= 86400)  { seg -= 86400; }
+    return (uint32_t)seg;
+}
+
+/*
+ * Y SI EL RELOJ NO ESTA EN HORA, ESTO NO SIRVE Y HAY QUE DECIRLO.
+ *
+ * Una baliza mal identificada es peor que ninguna: te manda a buscar una
+ * propagacion que no existe. El cristal caido lo dice el propio RTC; el
+ * "nunca se ha puesto en hora" lo dice que el ano siga siendo el de
+ * arranque.
+ */
+static uint8_t bal_hora_hay(void)
+{
+    rtc_hw_datetime_t dt;
+
+    if (rtc_hw_lxtal_failed()) { return 0U; }
+    rtc_hw_get(&dt);
+    return (uint8_t)(dt.year >= 2024U && dt.year <= 2099U);
+}
+
+/*
+ * EL BOTON NO LLEVA UN ROTULO: LLEVA LA FICHA - 10/12/2026, pedido asi.
+ *
+ * Indicativo, pais, azimut y kilometros, todo dentro del boton que rota.
+ * Antes el azimut y los kilometros iban en un renglon encima del mapa, y
+ * eran dos sitios para lo mismo: lo que el boton dice es a quien sigues,
+ * y a quien sigues incluye hacia donde esta.
+ *
+ * Por eso el boton es ANCHO. El hueco de siempre son 104 px y esto no
+ * cabe; ui_digi.c admite un primer boton mas ancho desde hoy -btn_w- y lo
+ * recorta solo si se fuera a comer lo siguiente de la fila.
+ *
+ * SIN QTH PROPIO NO SE ESCRIBE EL RUMBO. Un azimut medido desde el
+ * meridiano cero manda a girar la antena a donde no es; sin localizador
+ * el boton se queda con el indicativo y el pais, que no dependen de
+ * donde estes tu.
+ */
+static uint8_t pega_num2(char *d, uint8_t k, uint8_t n, uint32_t v)
+{
+    if (v < 10UL) { k = pega_num(d, k, n, 0UL); }
+    return pega_num(d, k, n, v);
+}
+
+static void bal_btn_rotulo(void)
+{
+    uint8_t  j;
+    uint16_t km = 0U;
+    int16_t  az = -1;
+
+    j = pega_txt(s_bal_btn, 0U, (uint8_t)sizeof s_bal_btn,
+                 baliza_call(s_bal_sel));
+    j = pega_txt(s_bal_btn, j, (uint8_t)sizeof s_bal_btn, "  ");
+    j = pega_txt(s_bal_btn, j, (uint8_t)sizeof s_bal_btn,
+                 baliza_pais(s_bal_sel));
+
+    if (mapa_eti_rumbo(baliza_loc(s_bal_sel), &km, &az) && az >= 0) {
+        j = pega_txt(s_bal_btn, j, (uint8_t)sizeof s_bal_btn, "   ");
+        j = pega_num(s_bal_btn, j, (uint8_t)sizeof s_bal_btn, (uint32_t)az);
+        j = pega_txt(s_bal_btn, j, (uint8_t)sizeof s_bal_btn, "\xC2\xB0  ");
+        j = pega_num(s_bal_btn, j, (uint8_t)sizeof s_bal_btn, (uint32_t)km);
+        (void)pega_txt(s_bal_btn, j, (uint8_t)sizeof s_bal_btn, " km");
+    }
+}
+
+static uint8_t bal_sintoniza(void);
+static void    bal_sigue(void);
+static uint8_t espectro_fino_vale(uint32_t nblk);
 static uint8_t s_db_traza_lista = 0U;
 static uint8_t s_db_frame_listo = 0U;
 static ui_top_state_t s_top;
@@ -872,7 +1094,9 @@ static const char *ajuste_nombre(uint8_t id);
 static void settings_value_redraw(void);
 static void tema_cambiar(void);
 static void paleta_cambiar(void);
+#ifndef IDIOMA_UNICO
 static void idioma_cambiar(void);
+#endif
 /*
  * GRID_NADA y GRID_MODO no son rejillas paginadas: las dos pantallas que
  * nombran -Ajustes y Modo, igual que Bandas- van por la columna de
@@ -1648,7 +1872,22 @@ static uint32_t tasa_cruda_hz(void)
 __attribute__((noinline))
 static uint8_t zoom_cabe(void)
 {
-    return (uint8_t)(tasa_cruda_hz() != 192000UL);
+    /*
+     * Y EN MUESTREO DIRECTO TAMPOCO, 07/12/2026, por un motivo distinto
+     * del de los 192 kHz pero con el mismo remedio.
+     *
+     * En directo lo que alimenta el espectro es la ventana de 512 muestras
+     * REALES -sdr_rx_poll_par_iq() con el canal puesto-, no el bloque
+     * crudo que se come el diezmador del zoom. Y ademas ese diezmador
+     * remezcla al dial, que sobre señal real mete la copia espejo dentro
+     * de la ventana en vez de sacarla.
+     *
+     * La vista recortada de vlf.h ya sabe hacer zoom como RECORTE y esta
+     * medida para ello; lo que falta es alimentarla desde aqui. Mientras
+     * tanto, 1x, que es donde se ve la banda entera y es para lo que sirve
+     * esto hoy.
+     */
+    return (uint8_t)((tasa_cruda_hz() != 192000UL) && !s_vlf);
 }
 
 static uint32_t carga_tope_ciclos(void)
@@ -1810,8 +2049,71 @@ static void tasa_vigila(void)
  * ajuste del usuario, y cambiarle a nadie como sintoniza su radio para
  * arreglarle un pixel es cambiar el problema de sitio.)
  */
+/*
+ * EL CENTRO EFECTIVO, QUE ES LO QUE DECIDE SI SE SUBE AL ARMONICO
+ * - 10/12/2026.
+ *
+ * Antes la pregunta se le hacia al DIAL: por encima de 180 MHz, armonico.
+ * Pero quien tiene que cruzar los 180 no es el dial, es el MEZCLADOR, y
+ * los dos no caen en el mismo sitio: en todo lo que no es WFM el centro
+ * esta un desplazamiento de intermedia por debajo del dial.
+ *
+ * O sea que con el dial entre 180,000 y 180,024 MHz -el ancho del
+ * desplazamiento- la radio se subia al armonico para mezclar en 179,98,
+ * que es una frecuencia a la que el oscilador llega de frente. Pagaba los
+ * 9,5 dB del armonico por nada, en una franja de 24 kHz.
+ *
+ * Decidir por el centro lo quita, y ademas es UNA sola regla en vez de
+ * dos: la misma que usa el banco de filtros de entrada y la misma que
+ * escribe las fases del MS5351. Es como lo hace el arbol del colaborador,
+ * que lo tenia bien desde el principio.
+ *
+ * CUIDADO AL LEER ESTO: el que decide no es la frecuencia que se pide al
+ * sintetizador -esa ya esta dividida entre tres-, sino la que se va a
+ * escuchar menos el desplazamiento. Ver arm_rx_lo(), que hace la misma
+ * cuenta y por eso toma la decision sobre `base` y no sobre `freq_hz`.
+ */
+static uint32_t arm_centro_hz(uint32_t freq_hz, uint8_t is_wfm)
+{
+    uint32_t off = is_wfm ? 0UL : demod_if_offset_hz();
+
+    return (freq_hz > off) ? (freq_hz - off) : freq_hz;
+}
+
+/*
+ * Y LO MISMO PARA QUIEN SOLO TIENE EL DIAL. Son los tres sitios que
+ * restan sintonia menos oscilador despues de sintonizar: el modo lo
+ * tienen que preguntar, porque no se lo pasa nadie. Que los cuatro den el
+ * mismo numero es justo lo que falla cuando se escribe la resta cuatro
+ * veces; ver lo_efectivo_hz().
+ */
+static uint8_t arm_n_dial(uint32_t freq_hz)
+{
+    uint8_t es_wfm = (uint8_t)(demod_am_get_mode() == DEMOD_MODE_WFM);
+
+    return arm_rx_n(arm_centro_hz(freq_hz, es_wfm));
+}
+
 static uint32_t lo_para_sintonia(uint32_t freq_hz, uint8_t is_wfm)
 {
+    /*
+     * POR ENCIMA DE 180 MHz, EL TERCER ARMONICO - 06/12/2026.
+     *
+     * Y VA LO PRIMERO, delante incluso de la WFM: ahi arriba el oscilador
+     * no puede ponerse donde pide ninguna de las dos reglas de abajo
+     * -llegaria a 435 MHz, y no llega-, asi que no es un caso mas sino
+     * otra zona.
+     *
+     * EL NCO SE QUEDA FUERA, a proposito. El NCO aparca el oscilador y
+     * mueve la sintonia por programa dentro de una ventana; con el
+     * armonico de por medio, un hercio de oscilador son TRES de sintonia
+     * y la ventana del NCO ya no mide lo que dice que mide. Asi que aqui
+     * arriba se reprograma el oscilador en cada clic, que es como
+     * funcionaba la radio entera antes del NCO.
+     */
+    if (arm_rx_n(arm_centro_hz(freq_hz, is_wfm)) != 1U) {
+        return arm_rx_lo(freq_hz, is_wfm ? 0UL : demod_if_offset_hz());
+    }
     if (is_wfm) {
         return freq_hz;            /* WFM va centrada, sin desplazamiento */
     }
@@ -1823,6 +2125,22 @@ static uint32_t lo_para_sintonia(uint32_t freq_hz, uint8_t is_wfm)
      * que se oiga. Ver sim/ncotest.c. */
     return nco_lo_aparcado(freq_hz, s_lo_hz, demod_if_offset_hz(),
                            NCO_OFF_MIN_HZ, nco_off_max_hz());
+}
+
+/*
+ * LO QUE DE VERDAD MEZCLA, que por encima de 180 MHz no es el oscilador
+ * sino su tercer armonico - 06/12/2026.
+ *
+ * Existe porque hay TRES sitios que restan sintonia menos oscilador y los
+ * tres tienen que restar lo mismo: el desplazamiento digital del
+ * demodulador -que es el unico que se oye- y dos chapas de pantalla. Con
+ * la resta escrita tres veces, la que se queda sin el "por tres" es
+ * siempre una de las dos chapas, y entonces la radio suena bien y miente
+ * en pantalla, que es la forma mas cara de enterarse.
+ */
+static uint32_t lo_efectivo_hz(uint32_t freq_hz)
+{
+    return s_lo_hz * (uint32_t)arm_n_dial(freq_hz);
 }
 
 /* Definida mucho mas abajo, junto a los externs del enlazador que usa. Se
@@ -1880,6 +2198,7 @@ static uint8_t s_ft8_mapa;
 static uint8_t s_mapa_sucio;
 static void    ft8_mapa_draw(void);    /* lo sirve el bucle: ver s_mapa_sucio */
 static uint8_t modo_tiene_mapa(void);
+static uint8_t mapa_puesto(void);   /* ver su comentario: en balizas el mapa va puesto */
 /*
  * LA VISTA DE BYTES DE HFDL - 14/10/2026. Ver hfdl_modo_linea_bytes().
  * El boton "Mapa" de HFDL cicla lista -> bytes -> mapa, que es el mismo
@@ -2141,6 +2460,28 @@ int main(void)
     gfx2_set_chivato(gfx_chiva);
 
     spi_flash_init(); /* unconditional - settings_load()/settings_poll() need this every boot, not just under the SPI_FLASH_PROBE_TEST diagnostics below */
+
+    /*
+     * Y AQUI, SI SE HA PEDIDO UN MODULO, LA RADIO DEJA DE SER ESTA RADIO.
+     *
+     * modulo_arranca() mira la marca que dejo modulo_pide() antes de
+     * reiniciar. Si no hay marca -que es lo normal- vuelve en el acto y no
+     * cuesta nada. Si la hay, lee el .BIN de la carpeta Mod, lo valida y
+     * SALTA: a partir de ese salto el modulo es dueño de toda la RAM y de
+     * aqui no se vuelve hasta el siguiente reinicio.
+     *
+     * EL SITIO NO ES CASUAL, son cuatro condiciones a la vez:
+     *
+     *   - detras de reset_causa_mira(), porque solo se entra si el
+     *     reinicio fue por software: un encendido normal no entra nunca;
+     *   - detras de systick_delay_init(), porque el cartel de fallo se
+     *     mide con g_msticks;
+     *   - detras de spi_flash_init(), que es de donde sale el fichero;
+     *   - y DELANTE de aic3204_init(), del USB y de los DMA. Esto es lo
+     *     importante: el modulo pisa toda la RAM, y un DMA ya en marcha
+     *     seguiria escribiendo encima de el.
+     */
+    modulo_arranca();
 
     /*
      * ==================================================================
@@ -2739,7 +3080,15 @@ int main(void)
 #if CALIB_HEIGHT_TEST
     calib_height_ruler_draw();
 #else
+    /*
+     * La imagen rusa arranca SIN la lluvia: su codigo son 2.249 bytes y
+     * el cirilico no entra en el chip de 512 kB sin ellos. Se quita la
+     * llamada aqui -y los tres .c de la compilacion- en vez de dejar una
+     * funcion vacia: asi no queda ni el salto. Ver splash_screen.c.
+     */
+#ifndef SIN_LLUVIA
     splash_screen_draw(); /* personalizable splash screen, see splash_screen.c */
+#endif
 
     /*
      * Y si hay un ICAO24.BIN en el disco, se carga entero AQUI, con su
@@ -2764,6 +3113,19 @@ int main(void)
      * carga el fichero- las dos se van sin hacer ruido.
      */
     (void)zona_alta_abre(spi_flash_read);
+    /*
+     * LAS BANDERAS - 05/12/2026. Se abre aqui y no la primera vez que se
+     * pinta una porque lo que hace es LEER Y COMPROBAR la cabecera: el
+     * magico, los dos tamanos, que el fichero mida lo que dice, y sobre
+     * todo que la suma de la tabla de prefijos sea la misma con la que se
+     * empaqueto. Una tabla corrida pinta la bandera del pais de al lado
+     * con el nombre bueno al lado, que es un fallo que no se ve mirando.
+     *
+     * Si no hay BD.BIN, o no trae la seccion, o la suma no cuadra, se va
+     * sin hacer ruido: bandera_hay() dira que no y las listas se pintan
+     * como se pintaban antes.
+     */
+    (void)bandera_abre(spi_flash_read, dxcc_suma_tabla());
     {
         uint32_t addr = 0UL;
 
@@ -3628,7 +3990,7 @@ int main(void)
          */
         if (s_mapa_sucio) {
             s_mapa_sucio = 0U;
-            if (s_ft8_mapa && modo_tiene_mapa() && !s_menu_open) {
+            if (mapa_puesto() && modo_tiene_mapa() && !s_menu_open) {
                 ft8_mapa_draw();
             }
         }
@@ -4511,6 +4873,13 @@ typedef struct {
      * hay nada que recolocar y por tanto nada que recolocar mal.
      */
     uint8_t escan;              /* 1 = la fila del escaner de tramo */
+    /*
+     * Y EL DIECINUEVE, AL FINAL POR TERCERA VEZ Y POR EL MISMO MOTIVO que
+     * explican `sam_banda` y `escan` aqui arriba - 07/12/2026. Puesto
+     * detras no hay que recolocar ni un cero de los treinta y un renglones
+     * que ya existen: C les pone cero, que es lo que han hecho siempre.
+     */
+    uint8_t bal;                /* 1 = la fila de las balizas del NCDXF */
 } demod_mode_entry_t;
 
 /*
@@ -4567,11 +4936,46 @@ typedef struct {
  * razonable cuando ya sabes que vas a comprarlo.
  */
 #define MODO_FAM_AIR 3U
-#define MODO_FAM_COUNT 4U
+/*
+ * Y LA CUARTA SE LLAMA AHORA "VARIOS" - 07/12/2026, decidido por el dueño.
+ *
+ * Se llamaba Aeronautica y tenia UNA celda, el HFDL. Al llegar las balizas
+ * del NCDXF hacia falta sitio -Digital esta a 16 de 16, que es el tope de
+ * la rejilla, y el diecisiete NO SE DIBUJA: ni avisa nadie ni lo ve el
+ * compilador- y esta era la unica que tenia hueco de sobra.
+ *
+ * Aqui se hizo primero una QUINTA familia, "Balizas", y estaba de mas:
+ * ensanchar el estante por cada libro nuevo acaba con cinco estantes de
+ * uno. Lo que faltaba no era una categoria, era un sitio donde poner lo que
+ * no es ni sonido, ni texto de alguien, ni una foto. Eso es "Varios", y el
+ * HFDL y las balizas caben los dos sin forzar el nombre.
+ *
+ * El identificador se queda en MODO_FAM_AIR a proposito: renombrarlo toca
+ * los treinta y dos renglones de la tabla para no cambiar ni un
+ * comportamiento, que es como se cuelan los errores que compilan bien.
+ */
+/*
+ * Y LA QUINTA, MODULOS - 10/12/2026.
+ *
+ * Esta no sale de k_demod_modes[]: sus celdas son los ficheros .BIN que
+ * haya en la carpeta Mod del disco, o sea que la lista CAMBIA sin
+ * recompilar nada. Por eso el relleno de la rejilla tiene una rama aparte
+ * -ver cfg_total() y el bloque de celdas- y por eso esta familia no lleva
+ * ninguna fila en la tabla de modos.
+ *
+ * Tocar una celda no cambia de modo: deja una marca, reinicia la radio y
+ * en el arranque siguiente el modulo toma la RAM entera. Ver modulo.h.
+ *
+ * Y es la QUINTA Y ULTIMA: la columna tiene cinco sitios -UIC_CATS- y
+ * pasarse no degrada, se sale de la memoria. Lo para el _Static_assert.
+ */
+#define MODO_FAM_MOD 4U
+#define MODO_FAM_COUNT 5U
 
 static const texto_t k_modo_familias[MODO_FAM_COUNT] = {
     T("Analógico", "Analogue"), T("Digital", "Digital"),
-    T("Imágenes", "Images"),    T("Aeronáutica", "Aeronautical")
+    T("Imágenes", "Images"),    T("Varios", "Misc"),
+    T("Módulos", "Modules")
 };
 
 /*
@@ -4592,7 +4996,7 @@ static const texto_t k_modo_familias[MODO_FAM_COUNT] = {
  *
  *     ajustes   5 de 5    <- LLENO
  *     bandas    4 de 5
- *     modos     4 de 5    <- con Aeronautica
+ *     modos     5 de 5    <- con Aeronautica y Balizas (llena)
  *
  * Los ajustes ya no admiten una pagina mas, y modos admite una sola. Si
  * algun dia hacen falta mas, lo que hay que subir es UIC_CATS y mirar que la
@@ -4660,6 +5064,35 @@ static const demod_mode_entry_t k_demod_modes[] = {
      * la que vale si algun dia se entra por otro camino.
      */
     { "SCAN", T("Escáner de tramo", "Band scanner"), DEMOD_MODE_NFM, RTTY_VARIANT_NONE, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, MODO_FAM_ANA, SAM_BANDA_AMBAS, 1U },
+    /*
+     * LA SEGUNDA FILA DE CW, Y VA EN ANALOGICO.
+     *
+     * Son el MISMO paso banda estrecho y el MISMO demodulador: lo unico que
+     * cambia es que esta no enciende el decodificador de Morse. El campo
+     * `cw` vale 2 en vez de 1, y demod_mode_entry_active() compara ese campo
+     * entero -no un si/no-, que es lo que las distingue; igual que
+     * `sam_banda` distingue las tres de SAM.
+     *
+     * Y VA EN ANALOGICO Y NO EN DIGITAL, que es la decision de fondo. La
+     * division de estas familias es POR LO QUE SALE -lo dice el comentario
+     * de MODO_FAM_ANA- y de aqui lo que sale es SONIDO: un pitido limpio
+     * dentro de un filtro de 250 o 500 Hz, para oirlo uno. No sale texto.
+     * Quien elige esto esta buscando lo mismo que busca en USB, no lo mismo
+     * que busca en RTTY.
+     *
+     * Y eso arrastra lo demas sin tocar una linea mas: digi_panel_active()
+     * contesta "el espectro ha dejado su sitio" con `fam != MODO_FAM_ANA`,
+     * asi que aqui el espectro NO se aparta y se sigue viendo la banda
+     * mientras se escucha - que es justo lo que se quiere cuando no hay
+     * texto que mirar. El apunte de la banda visitada tambien vuelve a
+     * valer, por lo mismo.
+     *
+     * De sitio no va mal: Analogico llevaba nueve de dieciseis celdas y
+     * con esta son diez, mientras que Digital estaba llena -por eso no
+     * puede ir al lado de la otra CW-. Lo vigila tools/modos_check.py del
+     * simulador, que ademas avisa cuando una familia se llena.
+     */
+    { "CW", T("Sin decodificador", "Audio only"),         DEMOD_MODE_USB, RTTY_VARIANT_NONE,     2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, MODO_FAM_ANA },
     { "CW", T("Telegrafía Morse", "Morse telegraphy"),    DEMOD_MODE_USB, RTTY_VARIANT_NONE,     1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, MODO_FAM_DIG }, /* ver el comentario de arriba */
     { "RTTY-L", T("Teletipo en LSB", "Teletype on LSB"),     DEMOD_MODE_LSB, RTTY_VARIANT_NORMAL,   0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, MODO_FAM_DIG }, /* confirmed correct polarity on LSB, 08/08/2026 */
     { "RTTY-U", T("Teletipo en USB", "Teletype on USB"),     DEMOD_MODE_USB, RTTY_VARIANT_INVERTED, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, MODO_FAM_DIG }, /* USB mirrors LSB - see this block's comment */
@@ -4997,7 +5430,24 @@ static const demod_mode_entry_t k_demod_modes[] = {
  * Es USB por debajo por lo mismo que los otros cuatro: come de la banda
  * lateral ya diezmada a 12 kHz. Ver demod_am.c.
  */
-    { "IDENT", T("¿Qué señal es?", "What signal is this?"), DEMOD_MODE_USB, RTTY_VARIANT_NONE, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U, MODO_FAM_DIG }
+    { "IDENT", T("¿Qué señal es?", "What signal is this?"), DEMOD_MODE_USB, RTTY_VARIANT_NONE, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U, MODO_FAM_DIG },
+    /*
+     * LAS BALIZAS DEL NCDXF - 07/12/2026.
+     *
+     * No decodifica nada: lo que hace es DECIR QUIEN ESTA EMITIENDO AHORA,
+     * que en este sistema se sabe por el reloj y no por la señal. Dieciocho
+     * balizas se turnan en cinco frecuencias con ranuras de diez segundos y
+     * un ciclo de tres minutos pegado a la hora UTC, asi que con el reloj en
+     * hora se sabe exactamente cual suena. Ver User/baliza.h.
+     *
+     * Entra en USB porque es como se escucha una baliza de CW, y sin
+     * decodificador de Morse: el indicativo ya lo dice el panel, y lo que de
+     * verdad se mira son las cuatro rayas de potencia decreciente -100, 10,
+     * 1 y 0,1 W- que son la medida de propagacion.
+     */
+    { "NCDXF", T("Propagación", "Propagation"),
+      DEMOD_MODE_USB, RTTY_VARIANT_NONE, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
+      MODO_FAM_AIR, SAM_BANDA_AMBAS, 0U, 1U }
 };
 #define DEMOD_MODE_ENTRY_COUNT (sizeof(k_demod_modes) / sizeof(k_demod_modes[0]))
 /*
@@ -5154,8 +5604,34 @@ static const band_preset_t k_band_presets[] = {
     { T("10 m", "10 m"),   "28,0-29,7 MHz",      28000000UL, 29700000UL, 28400000UL,  DEMOD_MODE_USB, BAND_STEP_1K,   BAND_FAM_HAM },
     { T("6 m", "6 m"),    "50-52 MHz",          50000000UL, 52000000UL, 50150000UL,  DEMOD_MODE_USB, BAND_STEP_1K,   BAND_FAM_HAM },
     { T("2 m", "2 m"),    "144-146 MHz",        144000000UL, 146000000UL, 145500000UL, DEMOD_MODE_NFM, BAND_STEP_12K5, BAND_FAM_HAM },
+    /*
+     * UHF, 06/12/2026, pedida con la ampliacion del rango. Esta aqui
+     * desde que el dial llega a 480 MHz por el tercer armonico del
+     * oscilador; antes la radio se paraba en 180.
+     *
+     * 420-480 y no 430-440: lo que abre el armonico es el tramo entero, y
+     * de los 420 para arriba hay bastante mas que la banda de aficionado
+     * -PMR446 en 446, los servicios de 450-470-. El centro si va en 70 cm,
+     * que es lo que se busca primero.
+     *
+     * LEE armonico.h ANTES DE CREERTE LO QUE OIGAS AQUI: por este tramo
+     * se recibe nueve decibelios y medio mas sordo que abajo, el filtro de
+     * entrada no cubre estas frecuencias, y el fundamental del oscilador
+     * -que en 435 cae en 145, o sea 2 metros- entra MAS FUERTE que lo que
+     * estas escuchando.
+     */
+    { T("70 cm", "70 cm"), "420-480 MHz",        420000000UL, 480000000UL, 433500000UL, DEMOD_MODE_NFM, BAND_STEP_12K5, BAND_FAM_HAM },
 
     /* ---- radiodifusion ------------------------------------------------ */
+    /*
+     * VLF, 07/12/2026: el tramo del muestreo directo. Entra en 23,4 kHz,
+     * que es DHO38 (Rhauderfehn), y no en los 19,6 de GBZ que puse primero
+     * a ojo: 23,4 es la frecuencia con la que prueba esto quien lo trajo,
+     * y desde aqui ademas esta mas cerca. La otra que el usa es SAQ en
+     * 17,2 kHz, pero esa solo transmite dias sueltos del ano. En AM y con
+     * paso de 100 Hz, que a esas frecuencias un kilohercio es media banda.
+     */
+    { T("VLF", "VLF"),   "10-43 kHz",          10000UL, 43000UL, 23400UL,     DEMOD_MODE_AM,  BAND_STEP_100HZ, BAND_FAM_UTIL },
     { T("OL", "LW"),     "148-284 kHz",        148000UL, 284000UL, 198000UL,    DEMOD_MODE_AM,  BAND_STEP_1K,   BAND_FAM_BCST },
     { T("OM", "MW"),     "526-1.606 kHz",      526000UL, 1606000UL, 1000000UL,   DEMOD_MODE_AM,  BAND_STEP_1K,   BAND_FAM_BCST },
     { T("120 m", "120 m"),  "2.300-2.495 kHz",    2300000UL, 2495000UL, 2400000UL,   DEMOD_MODE_AM,  BAND_STEP_5K,   BAND_FAM_BCST },
@@ -5251,14 +5727,82 @@ static const band_preset_t k_band_presets[] = {
      * APRS, 24/09/2026. 144,800 MHz es la frecuencia de paquete de toda
      * Europa: posiciones de estaciones fijas y moviles, partes
      * meteorologicos, globos sonda y repetidores que reenvian lo de los
-     * demas. La de 432,500 es la secundaria, mucho menos usada.
+     * demas.
      *
      * Van en FM ESTRECHA, no en banda lateral, y por eso el modo que hay que
      * elegir despues -"APRS"- lleva NFM por debajo en vez de USB. Aqui se
      * sintoniza la frecuencia de verdad, sin desplazamiento de ningun tipo.
      */
+    /*
+     * ==================================================================
+     * *** LOS SATELITES, Y FUERA EL BOTON QUE NO LLEVABA A NINGUN SITIO
+     * - 21/11/2026. ***
+     * ==================================================================
+     *
+     * SE QUITA "APRS 70". Eran 432,500 MHz y TUNE_MAX_HZ son 180, asi que
+     * el recorte de apply_lo_tune() -ver su comentario del 26/10/2026-
+     * dejaba el dial en 180,000 MHz, que no es 432,5 ni es nada. El boton
+     * prometia una banda que esta radio no alcanza y te llevaba a otro
+     * sitio sin decirlo. Un boton que miente es peor que no tenerlo.
+     *
+     * EL RECORTE SE QUEDA donde esta: la puerta del preset se cierra hoy,
+     * pero quedan las otras -una memoria de un MEM.CSV editada a mano, por
+     * ejemplo-, que es justo lo que dice aquel comentario.
+     *
+     * Y SE ANADE LO QUE SI SE ALCANZA. El paquete por satelite no vive en
+     * 432: vive en 145 y pico, dentro del margen de esta radio.
+     *
+     *   145,825  la comparten CINCO digipetidores: ISS, IO-86, NO-44 y
+     *            SONATE-2 a 1.200 con los tonos de Bell 202, y KNACKSAT-2
+     *            a 9.600 G3RUH. Una frecuencia y DOS formas de onda, asi
+     *            que el modo que se elige despues decide a cual oyes:
+     *            "APRS" a los cuatro primeros, "APRS9K6" al quinto. Aqui
+     *            esta casi todo lo que se puede oir desde el suelo.
+     *
+     *   145,925  Marina, y 145,935 GRBBeta, los dos a 9.600 G3RUH con los
+     *            flancos redondeados (GFSK). Van en UNA sola entrada,
+     *            que entra en 145,925 y llega a la otra con dos toques
+     *            del paso de 5 kHz. Son dos frecuencias sueltas y no un
+     *            rango, asi que los limites van a 0,0 como en "Horaria":
+     *            la pastilla de la cabecera seguira diciendo "2 m" ahi
+     *            arriba, que es verdad. Una sola entrada y no dos porque
+     *            "145,925-145,935 MHz" mide 154 px y la celda tiene 140
+     *            -medido con sim/bandas2.c-, y porque dos botones para
+     *            dos cubesats es mucho boton.
+     *
+     * Los demas digipetidores de 9.600 -CroCube, KOSTKA, LASARsat y
+     * compania- estan en 436 MHz, o sea donde estaba "APRS 70": fuera.
+     * Los numeros de la forma de onda, con la hoja del modem de G3RUH
+     * detras, estan en ax25.h y no se repiten aqui.
+     */
+    /*
+     * ==================================================================
+     * *** Y VUELVE "APRS 70", PORQUE EL MOTIVO DE QUITARLO SE ACABO
+     * - 10/12/2026. ***
+     * ==================================================================
+     *
+     * Arriba se quito porque TUNE_MAX_HZ eran 180 MHz y el boton llevaba
+     * a 180,000 en vez de a 432,5. Desde el 06/12/2026 el dial llega a
+     * 480 MHz por el tercer armonico del oscilador -ver armonico.h y la
+     * banda "70 cm" de la familia de aficionado-, asi que el boton ya no
+     * miente: lleva exactamente donde dice.
+     *
+     * Lo que NO ha cambiado es lo que se oye, y conviene no prometerlo:
+     * por el armonico se recibe 9,5 dB mas sordo, el banco de filtros de
+     * entrada no cubre este tramo y el fundamental -145 MHz cuando el
+     * dial marca 435- entra mas fuerte que la señal. Que el dial llegue
+     * no quiere decir que la trama decodifique. Sin antena medida aqui
+     * arriba, eso sigue sin saberse.
+     *
+     * Tambien deja de ser cierto que los digipetidores de 9.600 de 436
+     * MHz esten fuera del margen: entran en "70 cm", y para oirlos hay
+     * que elegir el modo APRS9K6 como en 145,925. Lo de arriba se queda
+     * escrito porque era verdad el dia que se escribio.
+     */
     { T("APRS", "APRS"),   "144,800 MHz",        144800000UL, 144800000UL, 144800000UL, DEMOD_MODE_NFM, BAND_STEP_5K, BAND_FAM_VHF },
-    { T("APRS 70", "APRS 70"),"432,500 MHz",        432500000UL, 432500000UL, 432500000UL, DEMOD_MODE_NFM, BAND_STEP_5K, BAND_FAM_VHF },
+    { T("APRS 70", "APRS 70"),"432,500 MHz",   432500000UL, 432500000UL, 432500000UL, DEMOD_MODE_NFM, BAND_STEP_5K, BAND_FAM_VHF },
+    { T("APRS SAT", "APRS SAT"),"145,825 MHz",   145825000UL, 145825000UL, 145825000UL, DEMOD_MODE_NFM, BAND_STEP_5K, BAND_FAM_VHF },
+    { T("SAT 9K6", "SAT 9K6"),"145,925/935 MHz", 0UL, 0UL, 145925000UL, DEMOD_MODE_NFM, BAND_STEP_5K, BAND_FAM_VHF },
     { T("Horaria", "Time"),"2,5 / 5 / 10 MHz",   0UL, 0UL, 10000000UL,  DEMOD_MODE_AM,  BAND_STEP_1K,   BAND_FAM_UTIL },
     { T("CB", "CB"),     "26,965-27,405 MHz",  26965000UL, 27405000UL, 27185000UL,  DEMOD_MODE_AM,  BAND_STEP_10K,  BAND_FAM_UTIL },
     /*
@@ -5366,11 +5910,25 @@ static uint32_t s_scan_oida_ms;
  * -o se traduzca a algo mas largo- sale en rojo y no encima de la celda
  * de al lado.
  */
+/*
+ * POR T() Y NO A MANO - 06/12/2026, visto compilando las imagenes de un
+ * solo idioma.
+ *
+ * Esto estaba escrito con las dos cadenas a pelo entre llaves, y en las
+ * imagenes IDIOMA_UNICO_* el texto_t tiene UN solo miembro: las cuatro
+ * filas salian con "warning: excess elements in array initializer" y la
+ * segunda cadena se tiraba. Funcionaba -la que se tira es la que no se
+ * usa- pero es el mismo descuido que un dia deja una tabla a medias sin
+ * que nadie lo lea entre dos mil lineas de compilacion.
+ *
+ * T() es la que sabe cuantos miembros hay en cada imagen. Es como esta
+ * escrita la tabla de bandas y el resto del fichero.
+ */
 static const texto_t k_banco_nombres[BANCO_N] = {
-    { "HF",          "HF" },
-    { "Aviones",     "Aircraft" },
-    { "Marina",      "Marine" },
-    { "Scanner",     "Scanner" },
+    T("HF",      "HF"),
+    T("Aviones", "Aircraft"),
+    T("Marina",  "Marine"),
+    T("Scanner", "Scanner"),
 };
 
 /*
@@ -7635,7 +8193,13 @@ static uint8_t demod_mode_entry_active(uint8_t i)
                       * indistinguibles aqui. 11/10/2026. */
                      k_demod_modes[i].sam_banda == (uint8_t)demod_am_get_sam_banda() &&
                      es_rtty == rtty_get_enabled() &&
-                     k_demod_modes[i].cw == cw_get_enabled() &&
+                     /* LA POSICION ENTERA, no un si/no: hay DOS filas de CW
+                      * en la tabla -con decodificador y sin el- y las dos
+                      * llevan DEMOD_MODE_USB y los demas interruptores a
+                      * cero, o sea que sin esto son indistinguibles aqui y
+                      * se encenderian las dos a la vez. Mismo fallo que
+                      * cerro el campo `sam_banda` para las tres de SAM. */
+                     k_demod_modes[i].cw == cw_get_mode() &&
                      k_demod_modes[i].navtex == navtex_activo() &&
                      k_demod_modes[i].fax == wefax_activo() &&
                      k_demod_modes[i].sstv == sstv_activo() &&
@@ -7661,7 +8225,12 @@ static uint8_t demod_mode_entry_active(uint8_t i)
                       * que para eso compara la estructura con esta funcion.
                       */
                      k_demod_modes[i].escan == (uint8_t)(s_scan_on && s_rng_on) &&
-                     k_demod_modes[i].dsc  == dsc_activo());
+                     k_demod_modes[i].dsc  == dsc_activo() &&
+                     /* Y las balizas, por lo mismo que el escaner: su fila
+                      * lleva USB y los demas interruptores a cero, asi que
+                      * sin esto es indistinguible de la de USB a secas y la
+                      * cabecera diria USB. 07/12/2026. */
+                     k_demod_modes[i].bal  == bal_modo_activo());
 }
 
 static const char *demod_mode_label(void)
@@ -7925,7 +8494,7 @@ static void top_sync(void)
      * si fuera un ajuste seria mentir. */
     {
         demod_mode_t m = demod_am_get_mode();
-        if (cw_get_enabled()) {
+        if (cw_get_mode()) {
             /* El ancho de VERDAD del filtro de CW, que desde el 22/09/2026 lo
              * elige el mismo selector que en los demas modos. Se pregunta al
              * demodulador en vez de mirar la tabla: asi la chapa no puede
@@ -7995,12 +8564,12 @@ static void top_sync(void)
      * valor, que es lo unico honrado que se puede decir.
      */
     if (s_nco_on && s_lo_hz != 0UL) {
-        uint32_t d = (s_tune_hz > s_lo_hz) ? (s_tune_hz - s_lo_hz)
-                                           : (s_lo_hz - s_tune_hz);
+        uint32_t lef = lo_efectivo_hz(s_tune_hz);
+        uint32_t d = (s_tune_hz > lef) ? (s_tune_hz - lef) : (lef - s_tune_hz);
         uint8_t  k = 0U;
 
         if (d < 1000000UL) {
-            s_top_nco_off[k++] = (char)((s_tune_hz >= s_lo_hz) ? '+' : '-');
+            s_top_nco_off[k++] = (char)((s_tune_hz >= lef) ? '+' : '-');
             aj_u2s(&s_top_nco_off[k], (d + 500UL) / 1000UL);
             while (s_top_nco_off[k] != '\0') { k++; }
             s_top_nco_off[k++] = 'k';
@@ -9072,10 +9641,35 @@ static uint8_t       s_chrome_init = 0U;
  * redondeo del temporizador ya se lo ha comido el giro de s_db_frame. Ver
  * s_lo_pedido_hz. Arriba de 300 kHz los dos son el mismo numero.
  */
+/*
+ * EL CENTRO DEL PANORAMA, QUE POR ENCIMA DE 180 MHz NO ES EL OSCILADOR
+ * SINO SU TERCER ARMONICO - 06/12/2026, avisado por el usuario.
+ *
+ * *** EL DIAL DECIA 439.250 Y LA REGLA DE ABAJO DECIA 146.409. ***
+ *
+ * Y es exactamente el fallo del que yo mismo habia avisado dos horas
+ * antes al escribir lo_efectivo_hz(): "la resta sintonia menos oscilador
+ * se hace en TRES sitios y arriba lleva un por tres; si se escapa uno, la
+ * radio suena bien y miente en pantalla". Eran CUATRO. Los tres que mire
+ * -el desplazamiento del demodulador y dos chapas- los arregle; el
+ * panorama, que es el que se mira todo el rato, no lo mire.
+ *
+ * Son estos tres sitios, y los tres salen de aqui para que no vuelva a
+ * pasar: la regla del eje (chrome_sync), el marcador del demodulador
+ * (panel_mix_hz) y el toque sobre la traza para sintonizar.
+ */
+static uint32_t lo_panel_hz(void)
+{
+    uint32_t lo = s_lo_pedido_hz ? s_lo_pedido_hz : s_lo_hz;
+
+    return lo * (uint32_t)arm_n_dial(s_tune_hz);
+}
+
 static float panel_mix_hz(void)
 {
     if (s_lo_pedido_hz == 0UL) { return demod_am_get_mix_hz(); }
-    return (float)((int64_t)s_tune_hz - (int64_t)s_lo_pedido_hz);
+    return (float)((int64_t)s_tune_hz
+                   - (int64_t)s_lo_pedido_hz * (int64_t)arm_n_dial(s_tune_hz));
 }
 
 static void chrome_sync(spec_chrome_t *c)
@@ -9114,7 +9708,7 @@ static void chrome_sync(spec_chrome_t *c)
      * ha movido nada para el modo normal.
      */
     if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
-        panel_center_hz = s_lo_pedido_hz ? s_lo_pedido_hz : s_lo_hz;
+        panel_center_hz = lo_panel_hz();
         c->demod_px = (int16_t)((panel_mix_hz() * (float)SPC_TRACE_W)
                                 / (float)full_span_hz);
     } else {
@@ -10264,7 +10858,7 @@ static int8_t fil_rapido_puesto(void)
 {
     uint8_t i;
 
-    if (cw_get_enabled()) {
+    if (cw_get_mode()) {
         uint16_t a = (uint16_t)(demod_am_get_cw_bw_hz() + 0.5f);
         for (i = 0U; i < (uint8_t)UID_PRE_N; i++) {
             if (k_cw_rapidos[i].an == a) { return (int8_t)i; }
@@ -10289,7 +10883,7 @@ static int8_t fil_rapido_puesto(void)
 static void fil_rapido_pon(uint8_t i)
 {
     if (i >= (uint8_t)UID_PRE_N) { return; }
-    if (cw_get_enabled()) {
+    if (cw_get_mode()) {
         demod_am_set_cw_bw_hz((float)k_cw_rapidos[i].an);
         if (s_settings_ready_for_autosave) { settings_mark_dirty(); }
         return;
@@ -10565,8 +11159,13 @@ static void menu_tile_zoom_callback(void *widget, ui_event_t event, void *user_d
             s_spec_zoom = SPEC_ZOOM_1X;
             debug_print("zoom: a 192 kHz se queda en 1x\n");
         } else {
+            /* 1x, 1x fino, 2x, 4x, 8x y vuelta. El fino se apaga solo
+             * al salir de 1x, que es la unica posicion donde existe. */
             switch (s_spec_zoom) {
-            case SPEC_ZOOM_1X: s_spec_zoom = SPEC_ZOOM_2X; break;
+            case SPEC_ZOOM_1X:
+                if (!s_rbw_fina) { s_rbw_fina = 1U; }
+                else             { s_rbw_fina = 0U; s_spec_zoom = SPEC_ZOOM_2X; }
+                break;
             case SPEC_ZOOM_2X: s_spec_zoom = SPEC_ZOOM_4X; break;
             case SPEC_ZOOM_4X: s_spec_zoom = SPEC_ZOOM_8X; break;
             case SPEC_ZOOM_8X:
@@ -12451,6 +13050,19 @@ static uint8_t tasa_idx(void)
 static void tasa_pon(uint8_t idx)
 {
     if (idx == tasa_idx()) { return; }
+    /*
+     * EN EL TRAMO DE VLF LA TASA SON 96 kHz Y NO SE ELIGE - 07/12/2026.
+     *
+     * El muestreo directo se apoya en que el bloque sea el pequeño -de ahi
+     * sale la ventana de 512 sin pedir RAM- y en que el diezmador del
+     * codec llegue donde tiene que llegar. A 48 kHz no cabe la banda y a
+     * 192 el bloque es otro. Asi que la celda de Muestreo no hace nada
+     * mientras el dial este ahi abajo, igual que no hace nada en FM ancha.
+     */
+    if (idx != 1U && vlf_fija_tasa(s_tune_hz,
+                                   (uint8_t)(demod_am_get_mode() == DEMOD_MODE_WFM))) {
+        return;
+    }
 
     switch (idx) {
     case 0U:  s_nonwfm_use_48k = 1U; s_rf_doble = 0U; break;
@@ -13067,7 +13679,8 @@ enum {
     AJ_ALTAVOZ, AJ_TASA, AJ_IFBW, AJ_TACTIL, AJ_CAL_TACTIL, AJ_CAL_PPM, AJ_DORMIR,
     AJ_RTTY_SHIFT, AJ_RTTY_BAUD, AJ_RTTY_INV,
     AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO, AJ_WFX_LPM, AJ_RDS, AJ_HORA, AJ_NOTCH,
-    AJ_TEMA, AJ_INFO, AJ_IDIOMA, AJ_QTH, AJ_MANDO, AJ_BD_ESPECTRO
+    AJ_TEMA, AJ_INFO, AJ_IDIOMA, AJ_QTH, AJ_MANDO, AJ_BD_ESPECTRO,
+    AJ_LPF
 };
 
 /*
@@ -13194,6 +13807,26 @@ static const ajuste_t k_ajustes[] = {
     /* Cascada, 23/09/2026: cada cuanto baja una linea. */
     { T("Cascada", "Waterfall"), AJ_PAG_ESPECTRO, AJ_WFVEL },
     { T("NCO", "NCO"), AJ_PAG_ESPECTRO, AJ_NCO },
+    /*
+     * FILTRO RF - 06/12/2026, pedido por el usuario con un repetidor de
+     * 70 cm abierto y sin oirlo.
+     *
+     * Cual de las cuatro posiciones del banco de entrada esta puesta. En
+     * "Auto" manda la frecuencia, que es lo de siempre; 1 a 4 la clavan.
+     *
+     * ESTO NO ES UN AJUSTE DE ESCUCHA Y NO DEBERIA ESTAR AQUI. Esta
+     * porque la pregunta que contesta no se puede contestar de otra
+     * forma: los cuatro tramos del banco estan documentados HASTA
+     * 180 MHz y, desde que el dial llega a 480 por el tercer armonico,
+     * cual de ellos deja pasar ahi arriba no lo sabe nadie. Se puso
+     * primero como clave del CONFIG.CSV y eso obligaba a apagar la radio,
+     * editar un fichero y volver a encender por cada una de las cuatro,
+     * con la señal en el aire. Un mando que se toca mientras escuchas
+     * contesta en diez segundos lo que asi no se contesta nunca.
+     *
+     * Cuando se sepa cual es, esta fila sobra y se quita.
+     */
+    { T("Filtro RF", "RF filter"), AJ_PAG_ESPECTRO, AJ_LPF },
 
     /*
      * ORDEN DE LAS FILAS DE EQUIPO - 30/09/2026, pedido por el usuario.
@@ -13225,7 +13858,14 @@ static const ajuste_t k_ajustes[] = {
      * nadie se enteraria. El _Static_assert de debajo de la tabla es lo que
      * impide que eso pase sin avisar.
      */
+    /*
+     * EL BOTON DE IDIOMA SOLO EXISTE EN LA IMAGEN BILINGUE. Con un binario
+     * por idioma no hay nada que alternar, y el hueco que deja en la
+     * pagina vale mas para otra cosa. Decision del dueño, 16/11/2026.
+     */
+#ifndef IDIOMA_UNICO
     { T("Idioma", "Language"), AJ_PAG_EQUIPO, AJ_IDIOMA },
+#endif
     { T("Reposo", "Sleep"), AJ_PAG_EQUIPO, AJ_DORMIR },
     { T("Calibrar PPM", "PPM calib."), AJ_PAG_EQUIPO, AJ_CAL_PPM },
     { T("Información", "Information"), AJ_PAG_EQUIPO, AJ_INFO },
@@ -13320,9 +13960,32 @@ static void aj_u2s(char *b, uint32_t v) { top_u2s(b, v); }
  * Estos dos pegan respetando SIEMPRE el tope, que es lo unico que de
  * verdad hay que no equivocarse: `n` es lo que mide el buffer con el cero.
  */
+/*
+ * Y NO SE PARTE UNA LETRA POR LA MITAD - 07/12/2026.
+ *
+ * Esto copiaba byte a byte hasta llenar el hueco, y en UTF-8 una vocal con
+ * tilde son DOS bytes: si el hueco se acababa entre los dos, lo que quedaba
+ * en el buffer era medio caracter. La fuente no lo encuentra y pinta un
+ * cuadro o lo que haya en esa posicion de la tabla, justo al final de la
+ * cadena, que es donde mas canta.
+ *
+ * No es teorico: casi todos los rotulos de la radio llevan acento, la
+ * degollina, el punto volado de los pies -"\xc2\xb7", dos bytes- y los
+ * grados del rumbo. Y los huecos son apretados a proposito.
+ *
+ * Ahora, antes de meter el primer byte de una letra de dos o tres, se mira
+ * si cabe ENTERA; si no cabe, se corta ahi. La cadena sale un caracter mas
+ * corta y bien formada en vez de igual de larga y rota.
+ */
 static uint8_t pega_txt(char *d, uint8_t k, uint8_t n, const char *t)
 {
-    while (t != 0 && *t != '\0' && (k + 1U) < n) { d[k++] = *t++; }
+    while (t != 0 && *t != '\0' && (k + 1U) < n) {
+        uint8_t c = (uint8_t)*t;
+
+        if (((c & 0xE0U) == 0xC0U) && ((k + 2U) >= n)) { break; }
+        if (((c & 0xF0U) == 0xE0U) && ((k + 3U) >= n)) { break; }
+        d[k++] = *t++;
+    }
     d[k] = '\0';
     return k;
 }
@@ -13342,7 +14005,7 @@ static const char *ajuste_valor(uint8_t id, char *buf)
     case AJ_AGC:    return k_agc_nombres[(uint8_t)demod_am_get_agc_profile()][idioma()];
     case AJ_BW: {
         demod_mode_t m = demod_am_get_mode();
-        if (cw_get_enabled()) {
+        if (cw_get_mode()) {
             /* 22/09/2026: aqui ponia "0,5 kHz de CW" fijo, que era honrado
              * cuando el selector no hacia nada en CW y paso a ser mentira el
              * dia que empezo a hacerlo: el sonido cambiaba y la celda seguia
@@ -13462,6 +14125,36 @@ static const char *ajuste_valor(uint8_t id, char *buf)
      * autoenganche y el altavoz, y una casilla que dice lo mismo con otra
      * palabra obliga a traducir mentalmente. 23/09/2026, por el usuario. */
     case AJ_NCO:      return s_nco_on ? tr("Activo", "On") : tr("Apagado", "Off");
+    case AJ_LPF: {
+        /*
+         * LAS OCHO COMBINACIONES EN UN SOLO MANDO - 06/12/2026.
+         *
+         * Cuatro posiciones del banco por dos estados de PA5. PA5 estaba
+         * solo en el CONFIG.CSV y eso obligaba a apagar la radio para
+         * probar la mitad de los casos; con la señal en el aire eso no
+         * se termina nunca.
+         *
+         * El "+" quiere decir PA5 arriba. No se escribe "PA5" porque no
+         * se sabe que hace esa patilla: ver SET_X_LPF_PA5.
+         */
+        /*
+         * CINCO POSICIONES: el automatico y los cuatro filtros del banco.
+         *
+         * Aqui hubo ademas un "~" que daba la vuelta a la banda lateral
+         * del armonico a mano, de cuando otra version de este firmware la
+         * deshacia cambiando I por Q en las muestras y no se sabia hacia
+         * que lado habia que hacerlo. Ahora la vuelta se la lleva el
+         * oscilador -ms5351_armonico(), ver ms5351.h- y el sentido sale
+         * de los registros de fase del chip, no de una hipotesis: no hay
+         * nada que elegir. PA5 tampoco esta en este mando; sigue en el
+         * CONFIG.CSV.
+         */
+        static const char *const k_lpf[5] = {
+            "Auto", "1: 0-36", "2: 37-60", "3: 61-120", "4: 121-180"
+        };
+
+        return k_lpf[rf_lpf_rango()];
+    }
     /* "Unido" y "Suelto" y no "Activo"/"Apagado": lo que cambia no es que
      * algo funcione o no, es como se ve la traza, y el rotulo lo dice. */
     case AJ_PUENTE:   return spectrum_get_bridge() ? tr("Unido", "Joined") : tr("Suelto", "Loose");
@@ -13472,9 +14165,34 @@ static const char *ajuste_valor(uint8_t id, char *buf)
         default:                     return tr("Contorno", "Outline");
         }
     case AJ_ZOOM:
-        return (s_spec_zoom == SPEC_ZOOM_8X) ? "8x" :
-               (s_spec_zoom == SPEC_ZOOM_4X) ? "4x" :
-               (s_spec_zoom == SPEC_ZOOM_2X) ? "2x" : "1x";
+        /*
+         * CINCO POSICIONES, Y LA DE MAS ES "1x fino" - 07/12/2026.
+         *
+         * El espectro fino -512 bins en vez de 256, ver sdr_rx_par() en
+         * sdr_rx.h- es otra forma de pedir lo mismo que el zoom: mas
+         * detalle. El zoom lo consigue estrechando el tramo; el fino lo
+         * consigue partiendo el mismo tramo en el doble de bins. Por eso
+         * va aqui y no en una casilla propia: quien busca detalle mira
+         * esta celda, y ademas el fino SOLO existe en 1x -con zoom la
+         * ventana ya es estrecha y el camino del zoom va por sus propios
+         * diezmadores-, asi que como posicion intermedia no hay ninguna
+         * combinacion imposible que explicar.
+         *
+         * (Y la pagina de Espectro estaba a 9 de 9. Una casilla propia no
+         * cabia: son 3x3 y lo de las cuatro columnas se descarto en
+         * septiembre por el tamaño del dedo. Ver ui_cfg.h.)
+         *
+         * DICE LO QUE SALE, NO LO QUE SE PIDIO: si el fino esta pedido y
+         * ahora mismo no se puede -en FM ancha el bloque ya es de 512-,
+         * la celda lo dice en vez de mentir.
+         */
+        if (s_spec_zoom == SPEC_ZOOM_8X) { return "8x"; }
+        if (s_spec_zoom == SPEC_ZOOM_4X) { return "4x"; }
+        if (s_spec_zoom == SPEC_ZOOM_2X) { return "2x"; }
+        if (!s_rbw_fina)                 { return "1x"; }
+        return espectro_fino_vale(sdr_rx_get_block_samples())
+               ? tr("1x fino", "1x fine")
+               : tr("1x fino (ahora no)", "1x fine (not now)");
     case AJ_PALETA:
         /* Sale de la tabla de spectrum.c, que es donde vive la lista. Esta
          * misma celda mostraba "Clásica" para Templada, Viva y WebSDR
@@ -13578,7 +14296,9 @@ static const char *ajuste_valor(uint8_t id, char *buf)
      * encuentra la radio en un idioma que no entiende busca la palabra que
      * reconoce, no su traduccion. Ver idioma_nombre().
      */
+#ifndef IDIOMA_UNICO
     case AJ_IDIOMA: return idioma_nombre();
+#endif
     /* "Normal" es el sentido de fabrica de la placa, sea cual sea: lo que
      * el usuario ve es si lo ha dado la vuelta o no, no cual de los dos
      * cableados lleva dentro, que no puede saberlo ni le importa. */
@@ -14567,11 +15287,71 @@ static void hora_poll_rwm(void)
          * que no funciona.
          */
         if (!fresco) {
-            s_hora.detalle = tr("sólo manda el borde de minuto, de :10 a :30",
-                                "only sends the minute edge, :10 to :30");
+            /*
+             * LOS DOS TRAMOS, NO UNO. El ciclo de RWM se repite cada MEDIA
+             * hora, asi que los trenes caen en :10-:30 y otra vez en
+             * :40-:00. Este renglon decia solo el primero, y a las y 56
+             * -que es dentro del tren de 10 Hz- le estaba diciendo al que
+             * mira que no habia nada que oir. Reportado con foto el
+             * 14/11/2026. La cabecera de hora_rwm.h ya lo tenia bien.
+             */
+            s_hora.detalle = tr("sólo manda el borde de minuto, en :10-:30 y :40-:00",
+                                "only sends the minute edge, :10-:30 and :40-:00");
         } else {
-            s_hora.detalle = tr("pulsa Aplicar: pone minuto y segundo, no la hora",
-                                "press Apply: sets minute and second, not the hour");
+            /*
+             * ======================================================
+             * EL AJUSTE QUE VA A HACER, ANTES DE HACERLO - 17/11/2026
+             * ======================================================
+             *
+             * Avisado por el usuario que propuso RWM, y con razon: esta
+             * emisora NO manda la hora del dia, solo el borde de minuto.
+             * Aplicar redondea al minuto mas cercano, asi que **solo
+             * acierta si tu reloj ya iba a menos de medio minuto**. Con 31
+             * segundos de desvio te pone el minuto siguiente y se queda tan
+             * ancho: el reloj acaba mal y con cara de estar bien.
+             *
+             * Eso no se arregla con codigo -no hay dato que leer- asi que
+             * se arregla DICIENDOLO: aqui sale el ajuste exacto que el
+             * boton va a aplicar. Si pone "-12 s", el reloj iba doce
+             * segundos adelantado y eso es lo que va a corregir. Si se
+             * acerca a la media vuelta, lo avisa, porque ahi es donde el
+             * redondeo puede irse al minuto de al lado.
+             *
+             * La cuenta es la MISMA que hace el boton -ver su rama en
+             * UIH_HIT_APLICAR-, no una parecida: si las dos se separaran,
+             * la pantalla prometeria un ajuste y el boton haria otro.
+             */
+            int32_t en_marca = (int32_t)reloj_ahora_ms()
+                             - (int32_t)in.marca_hace_ms;
+            int32_t resto;
+            char *q = s_hora_det;
+            const char *t;
+
+            while (en_marca < 0) { en_marca += 86400000; }
+            resto = en_marca % 60000;
+            if (resto > 30000) { resto -= 60000; }
+
+            if (resto > 20000 || resto < -20000) {
+                t = tr("CUIDADO, tu reloj va casi medio minuto: ajuste ",
+                       "CAREFUL, your clock is nearly half a minute out: ");
+            } else {
+                t = tr("pulsa Aplicar: pone minuto y segundo, ajuste ",
+                       "press Apply: sets minute and second, by ");
+            }
+            while (*t != '\0') { *q++ = *t++; }
+            {
+                int32_t d = -resto;          /* lo que se le suma al reloj */
+                uint32_t a = (uint32_t)((d < 0) ? -d : d);
+
+                *q++ = (d < 0) ? '-' : '+';
+                if (a >= 10000U) { *q++ = (char)('0' + (a / 10000U) % 10U); }
+                *q++ = (char)('0' + (a / 1000U) % 10U);
+                *q++ = ',';
+                *q++ = (char)('0' + (a / 100U) % 10U);
+                *q++ = ' '; *q++ = 's';
+            }
+            *q = '\0';
+            s_hora.detalle = s_hora_det;
         }
     }
 
@@ -14607,6 +15387,30 @@ static void hora_poll_rwm(void)
         *p++ = ' '; *p++ = 's'; *p = '\0';
         s_hora.detalle = s_hora_det;
     }
+
+    /*
+     * *** Y PINTARLA, QUE ES LO QUE ESTA FUNCION NO HACIA. 15/11/2026. ***
+     *
+     * Esta rama rellenaba s_hora entera y se volvia sin dibujar nada, y
+     * hora_poll() hace `hora_poll_rwm(); return;`, asi que con RWM puesto
+     * la pantalla NO SE REPINTABA JAMAS. Se quedaba con lo ultimo que
+     * hubiera dibujado otro: el estado inicial si acababas de entrar, o los
+     * renglones del RDS si venias de el. La frecuencia y el boton de
+     * emisora SI cambiaban -los pinta hora_sintoniza() por su cuenta-, asi
+     * que la pantalla decia «RWM 4996 kHz» arriba y «Searching for RDS» en
+     * medio, y las barras no se movian nunca.
+     *
+     * Reportado tres veces con foto como «RWM no funciona», y el usuario
+     * tenia razon: el decodificador iba, lo que no iba era la pantalla. Se
+     * veia bien solo despues de tocarla, porque el manejador del toque si
+     * repinta.
+     *
+     * Las otras dos ramas lo hacian cada una en su sitio -hora_poll_rds()
+     * al final y la generica dentro de hora_poll()-, asi que al escribir
+     * esta se copio la estructura y no el ultimo renglon. Lo vigila ahora
+     * tools/hora_pinta_check.py.
+     */
+    ui_hora_draw(&s_hora);
 }
 
 static void hora_poll(void)
@@ -14880,8 +15684,13 @@ static void hora_poll(void)
             _Static_assert((int)(sizeof k_mot_en / sizeof k_mot_en[0])
                                == (int)(sizeof k_mot_es / sizeof k_mot_es[0]),
                            "k_mot_es[] y k_mot_en[] no tienen el mismo tamano");
-            const char *const *k_mot = (idioma() == IDIOMA_EN) ? k_mot_en
-                                                               : k_mot_es;
+            /* ESTA PAREJA NO PASA POR tr() ni por T(): son dos tablas
+             * sueltas, asi que el reparto hay que hacerlo a mano. Y con un
+             * solo idioma IDIOMA_EN vale 0 igual que IDIOMA_ES -ver
+             * idioma.h-, asi que la comparacion seria SIEMPRE cierta y
+             * elegiria ingles tambien en la imagen espanola. Se decide al
+             * compilar, que es cuando ya se sabe. */
+            const char *const *k_mot = PAR_IDIOMA(k_mot_es, k_mot_en);
             uint8_t mt = dcf77_motivo();
             const char *t;
 
@@ -15286,10 +16095,13 @@ static uint8_t ajuste_estados(uint8_t id)
     case AJ_ATT:       return 3U;
     case AJ_TACTIL:    return 3U;
     case AJ_ESTILO:    return 3U;
-    case AJ_ZOOM:      return 4U;
+    case AJ_ZOOM:      return 5U;
     case AJ_CONTORNO:  return (uint8_t)(SPECTRUM_LINE_SMOOTH_MAX + 1);
     case AJ_WFVEL:     return WF_VEL_N;
     case AJ_NCO:       return 2U;
+    /* Auto y los cuatro filtros del banco; el "+" de PA5 se quito el
+     * 06/12/2026 y aqui se habia quedado el diez de entonces. */
+    case AJ_LPF:       return 5U;
     case AJ_PUENTE:    return 2U;
     case AJ_RDS:       return 2U;
     case AJ_RTTY_BAUD: return 4U;
@@ -15313,7 +16125,10 @@ static uint8_t ajuste_estados(uint8_t id)
     case AJ_TASA:
         return 3U;
     case AJ_IFBW:    case AJ_RTTY_INV: case AJ_CW_AUTO:
-    case AJ_IDIOMA: case AJ_MANDO:
+#ifndef IDIOMA_UNICO
+    case AJ_IDIOMA:
+#endif
+    case AJ_MANDO:
         return 2U;
     /* Paleta y tema tienen muchos estados y un indice de verdad, asi que se
      * mueven poniendo el indice en vez de avanzando n-1 veces. Ver
@@ -15594,6 +16409,9 @@ static void extras_leer(settings_extra_t *e)
     e->v[SET_X_FPS_MS]     = (int32_t)s_frame_ms;
     e->v[SET_X_WFVEL]      = (int32_t)k_wf[s_wf_vel].clave;
     e->v[SET_X_NCO]        = (int32_t)s_nco_on;
+    e->v[SET_X_LPF_PA5]    = (int32_t)rf_lpf_pa5();
+    e->v[SET_X_LPF_RANGO]  = (int32_t)rf_lpf_rango();
+    e->v[SET_X_RBW_FINA]   = (int32_t)s_rbw_fina;
     e->v[SET_X_JMP]        = (int32_t)s_jmp_on;
     e->v[SET_X_PUENTE]     = (int32_t)spectrum_get_bridge();
     e->v[SET_X_RDS]        = (int32_t)rds_activo();
@@ -15616,6 +16434,7 @@ static void extras_leer(settings_extra_t *e)
      * no se guardaba en ningun sitio. Ver SET_X_CW_BW en settings.h. */
     e->v[SET_X_CW_BW]       = (int32_t)(demod_am_get_cw_bw_hz() + 0.5f);
     e->v[SET_X_IDIOMA]      = (int32_t)idioma();
+    e->v[SET_X_RTC_PPM]     = rtc_deriva_x100();
     e->v[SET_X_ENC_INV]     = (int32_t)encoder_invertido();
     /*
      * Las cuatro familias, ESCRITAS UNA A UNA y no en un bucle sobre
@@ -15865,6 +16684,14 @@ static void extras_aplicar(const settings_extra_t *e)
         if (!zoom_cabe()) { s_spec_zoom = SPEC_ZOOM_1X; }
         zoom_decimators_init();   /* el zoom no es solo un numero: rehace los diezmadores */
     }
+    if (EX_HAY(SET_X_RTC_PPM)) {
+        /* La deriva medida en otros arranques. Se le pone al periferico ya
+         * mismo: medirla cuesta dias y el reloj se va desde el primer
+         * segundo. Ver rtc_deriva.h. */
+        rtc_deriva_pon_x100(ex_rec(e->v[SET_X_RTC_PPM],
+                                   -RTC_DERIVA_REG_X100, RTC_DERIVA_REG_X100));
+        (void)rtc_hw_deriva_pon(rtc_deriva_x100());
+    }
     if (EX_HAY(SET_X_IDIOMA)) {
         /* idioma_pon() ya recorta por su cuenta -ver su comentario-, pero
          * el recorte va igualmente aqui: es la regla de este bloque, "cada
@@ -15889,6 +16716,30 @@ static void extras_aplicar(const settings_extra_t *e)
          * frecuencia cargada ya puesta. Tocarlo aqui seria decidir dos
          * veces. */
         s_nco_on = (uint8_t)ex_rec(e->v[SET_X_NCO], 0, 1);
+    }
+    if (EX_HAY(SET_X_LPF_PA5)) {
+        /*
+         * LA CUARTA LINEA DEL BANCO DE FILTROS. Ver SET_X_LPF_PA5 en
+         * settings.h.
+         *
+         * NO TIENE FILA EN LOS AJUSTES, y es a proposito: las cinco
+         * paginas estan a nueve de nueve menos Espectro, y esto no es un
+         * ajuste de escucha sino un interruptor para medir una patilla
+         * que no esta documentada. Se pone escribiendo `lpf_pa5,1` en el
+         * CONFIG.CSV del pincho, que es donde vive lo que se toca una vez
+         * con el medidor delante.
+         */
+        rf_lpf_pa5_fuerza((uint8_t)ex_rec(e->v[SET_X_LPF_PA5], 0, 1));
+    }
+    if (EX_HAY(SET_X_LPF_RANGO)) {
+        /* Igual que PA5: sin fila en los ajustes, se pone en el
+         * CONFIG.CSV. Ver SET_X_LPF_RANGO en settings.h. */
+        rf_lpf_rango_fija((uint8_t)ex_rec(e->v[SET_X_LPF_RANGO], 0, 4));
+    }
+    if (EX_HAY(SET_X_RBW_FINA)) {
+        /* Ver SET_X_RBW_FINA en settings.h. No hace falta aplicar nada
+         * aqui: el primer cuadro del espectro ya lo mira. */
+        s_rbw_fina = (uint8_t)ex_rec(e->v[SET_X_RBW_FINA], 0, 1);
     }
     if (EX_HAY(SET_X_PUENTE)) {
         spectrum_set_bridge((uint8_t)ex_rec(e->v[SET_X_PUENTE], 0, 1));
@@ -16133,6 +16984,22 @@ static void ajuste_accion(uint8_t id)
     case AJ_CONTORNO: menu_tile_nb_callback(0, UI_EVENT_RELEASE, 0); break;
     case AJ_WFVEL:    wf_vel_siguiente(); break;
     case AJ_NCO:      nco_conmutar(); break;
+    case AJ_LPF: {
+        /*
+         * Auto, 1, 2, 3, 4, 1+, 2+, 3+, 4+ y vuelta. Nueve toques para
+         * recorrer las ocho combinaciones del banco mas el automatico.
+         * Se aplica en el acto -ver rf_lpf_rango_fija() y
+         * rf_lpf_pa5_fuerza()- para poder compararlo con la señal
+         * sonando, que es lo unico que contesta la pregunta.
+         */
+        /*
+         * Auto, 1, 2, 3, 4 y vuelta. Cinco toques, sin reiniciar y con la
+         * señal sonando, que es lo unico que contesta cual de los cuatro
+         * deja pasar de verdad por encima de 180 MHz.
+         */
+        rf_lpf_rango_fija((uint8_t)((rf_lpf_rango() + 1U) % 5U));
+        break;
+    }
     case AJ_PUENTE:   puente_conmutar(); break;
     case AJ_RDS:      rds_conmutar(); break;
     case AJ_ALTAVOZ: menu_tile_speaker_pa_callback(0, UI_EVENT_RELEASE, 0); break;
@@ -16210,7 +17077,9 @@ static void ajuste_accion(uint8_t id)
         settings_value_redraw();
         break;
     case AJ_TEMA:       tema_cambiar(); break;
+#ifndef IDIOMA_UNICO
     case AJ_IDIOMA:     idioma_cambiar(); break;
+#endif
     case AJ_MANDO:
         encoder_invertido_pon((uint8_t)(encoder_invertido() ? 0U : 1U));
         settings_value_redraw();
@@ -16290,13 +17159,25 @@ static char           s_cfg_val[UIC_CELLS][20];
 _Static_assert(sizeof s_cfg_val[0] >= 14,
                "s_cfg_val se queda corto para el numero mas la frecuencia");
 
+/* Y la celda de un modulo la parte en otros dos: el nombre 8.3 sin la
+ * extension en [0..8] -ocho mas el cero- y el tamaño a partir de [9], que
+ * como mucho es "9999 kB" y su cero, ocho bytes. Diecisiete en total. */
+_Static_assert(sizeof s_cfg_val[0] >= 17,
+               "s_cfg_val se queda corto para el nombre del modulo mas su tamano");
+
 /* Cuantas entradas tiene la pantalla activa y a que categoria pertenece cada
  * una: lo unico que distingue ajustes de bandas dentro de este bloque. */
 static uint16_t cfg_total(void)
 {
     switch (s_cfg_pant) {
     case CFG_BANDAS: return (uint16_t)BAND_PRESET_COUNT;
-    case CFG_MODOS:  return (uint16_t)DEMOD_MODE_ENTRY_COUNT;
+    /* Los modos de la tabla MAS los modulos del disco, que van detras y
+     * son los unicos cuya cuenta cambia sin recompilar. */
+    /* Y cuando no hay ninguno, UNA celda igual: la que lo dice. Una
+     * familia que se abre vacia no se lee como "no hay modulos", se lee
+     * como que la radio ha fallado. Ver el relleno de la celda. */
+    case CFG_MODOS:  return (uint16_t)(DEMOD_MODE_ENTRY_COUNT
+                                       + (s_mod_n ? s_mod_n : 1U));
     /* Dieciseis por banco: quince memorias y el barrido. */
     case CFG_MEM:    return (uint16_t)(BANCO_N * (BANCO_MEM_N + 1U));
     default:         return (uint16_t)AJUSTE_COUNT;
@@ -16306,7 +17187,8 @@ static uint8_t cfg_cat_de(uint16_t i)
 {
     switch (s_cfg_pant) {
     case CFG_BANDAS: return k_band_presets[i].familia;
-    case CFG_MODOS:  return k_demod_modes[i].fam;
+    case CFG_MODOS:  return (i >= (uint16_t)DEMOD_MODE_ENTRY_COUNT)
+                            ? MODO_FAM_MOD : k_demod_modes[i].fam;
     /* Dieciseis seguidas por banco, asi que la categoria es la division.
      * Y por eso el indice DENTRO del banco es el resto, que es el numero
      * de memoria: los dos salen de la misma cuenta y no pueden separarse. */
@@ -16545,6 +17427,69 @@ static void cfg_fill(void)
                     }
                 }
             }
+        } else if (s_cfg_pant == CFG_MODOS
+                   && k >= (int16_t)DEMOD_MODE_ENTRY_COUNT) {
+            /*
+             * UN MODULO DEL DISCO - 10/12/2026.
+             *
+             * El nombre viene del directorio tal cual: once bytes, ocho de
+             * nombre y tres de extension, rellenos de espacios y sin punto.
+             * En la celda se pone solo el nombre, sin el .BIN, porque la
+             * extension es la misma en los ocho y no distingue nada.
+             *
+             * El renglon de abajo dice el tamaño en kB. No es decoracion:
+             * si un modulo no arranca, lo primero que hay que mirar es si
+             * el fichero esta entero, y ese numero lo dice sin sacar la
+             * tarjeta.
+             */
+            uint8_t im = (uint8_t)(k - (int16_t)DEMOD_MODE_ENTRY_COUNT);
+            uint8_t j;
+
+            if (im >= s_mod_n) {
+                /* Las dos formas de no tener modulos NO son la misma, y
+                 * confundirlas manda al usuario a buscar donde no es: o la
+                 * carpeta no esta -hay que crearla- o esta y esta vacia
+                 * -hay que copiar el fichero-. Por eso spi_flash_mod_lista()
+                 * devuelve `hay_carpeta` aparte de la cuenta. */
+                s_cfg.cel[n].nombre = s_mod_hay
+                    ? tr("Carpeta Mod vacía", "Mod folder empty")
+                    : tr("No hay carpeta Mod", "No Mod folder");
+                s_cfg.cel[n].valor = tr("copia un .BIN", "copy a .BIN");
+                s_cfg.cel[n].extra = "";
+                n++;
+                continue;
+            }
+            for (j = 0U; j < 8U; j++) {
+                char c = s_mod[im].nombre[j];
+
+                if (c == ' ') { break; }
+                s_cfg_val[n][j] = c;
+            }
+            s_cfg_val[n][j] = '\0';
+            s_cfg.cel[n].nombre = s_cfg_val[n];
+            s_cfg_val[n][j + 1U] = '\0';
+            {
+                /* Redondeado HACIA ARRIBA: un fichero de 1 byte tiene que
+                 * decir 1 kB y no 0, que se lee como fichero vacio.
+                 *
+                 * Y topado en 9999: cuatro cifras es lo que cabe aqui
+                 * -s_cfg_val[] mide 20, el nombre se come nueve- y un
+                 * modulo no puede pasar de 64 kB de todas formas (ver
+                 * MODULO_TOPE). Un .BIN mas gordo que eso en la carpeta no
+                 * va a arrancar, pero su celda tiene que decir un numero
+                 * grande, no uno pequeño: sin el tope, 1.500 kB saldria
+                 * como "500 kB" y eso manda a buscar donde no es. */
+                uint32_t kb = (s_mod[im].tam + 1023U) / 1024U;
+                char    *d  = &s_cfg_val[n][j + 1U];
+                uint32_t e  = 1000U;
+
+                if (kb > 9999U) { kb = 9999U; }
+                while (e > 1U && kb < e) { e /= 10U; }
+                while (e > 0U) { *d++ = (char)('0' + (kb / e) % 10U); e /= 10U; }
+                *d++ = ' '; *d++ = 'k'; *d++ = 'B'; *d = '\0';
+            }
+            s_cfg.cel[n].valor = &s_cfg_val[n][j + 1U];
+            s_cfg.cel[n].extra = "";
         } else if (s_cfg_pant == CFG_MODOS) {
             s_cfg.cel[n].nombre = k_demod_modes[k].label;
             s_cfg.cel[n].valor  = k_demod_modes[k].desc[idioma()];
@@ -16743,6 +17688,7 @@ static void tema_cambiar(void)
  * repintarse a si misma y desde aqui no se sabe cual hay puesta. Aqui solo
  * se cubre el caso de la pantalla de ajustes, que es desde donde se toca.
  */
+#ifndef IDIOMA_UNICO
 static void idioma_cambiar(void)
 {
     (void)idioma_alterna();
@@ -16776,6 +17722,7 @@ static void idioma_cambiar(void)
         ui_cfg_draw(&s_cfg);
     }
 }
+#endif /* IDIOMA_UNICO */
 
 /* ===========================================================================
  * PANTALLA DEL QTH - 29/09/2026
@@ -16958,6 +17905,17 @@ static void cfg_show(cfg_pant_t p)
     s_cfg_func = 0U;
     if (p != s_cfg_pant) { s_cfg_pant = p; s_cfg_cat = 0U; s_cfg_cursor = 0; }
     s_cfg_press = -1;
+    /*
+     * La lista de modulos se relee AQUI y no en cada cuadro: es una lectura
+     * del directorio de la flash SPI, y el disco solo cambia cuando el
+     * usuario lo ha montado por USB, o sea entre dos aperturas de esta
+     * pantalla y nunca mientras esta abierta.
+     *
+     * Y se relee aunque la pantalla ya estuviera puesta -fuera del if de
+     * arriba- porque volver a tocar "Modos" es exactamente lo que hace
+     * cualquiera despues de copiar un fichero nuevo.
+     */
+    if (p == CFG_MODOS) { mod_relee(); }
     if (s_cfg_cursor >= (int8_t)cfg_cuantos(s_cfg_cat)) { s_cfg_cursor = 0; }
     cfg_fill();
     ui_cfg_draw(&s_cfg);
@@ -16993,6 +17951,22 @@ static void cfg_apply(uint8_t cel)
         return;
     }
     if (s_cfg_pant == CFG_MODOS) {
+        /*
+         * Y SI LA CELDA ES UN MODULO, ESTO NO VUELVE.
+         *
+         * modulo_pide() deja la marca y reinicia; el return de abajo no se
+         * llega a ejecutar nunca salvo que la peticion se rechace -nombre
+         * que no esta, o la marca no se puede escribir-, y entonces lo
+         * correcto es justamente no hacer nada mas: el modo de radio NO
+         * cambia, que es lo que pasaria si cayera en el preset de abajo.
+         */
+        if (k >= (int16_t)DEMOD_MODE_ENTRY_COUNT) {
+            uint8_t im = (uint8_t)(k - (int16_t)DEMOD_MODE_ENTRY_COUNT);
+
+            if (im >= s_mod_n) { return; }   /* la celda que explica el cero */
+            (void)modulo_pide(s_mod[im].nombre);
+            return;
+        }
         menu_mode_preset_callback(0, UI_EVENT_RELEASE, (void *)(uintptr_t)k);
         return;
     }
@@ -18433,6 +19407,38 @@ static void cat_modo_pon(uint8_t m)
          */
         digi_todo_apagado();
         apply_demod_mode(d);
+        /*
+         * Y EL OSCILADOR DETRAS, COMO EN LOS OTROS NUEVE SITIOS QUE
+         * CAMBIAN DE MODO - 06/12/2026.
+         *
+         * Este era el unico cambio de modo del fichero sin su
+         * apply_lo_tune() detras. Donde va el oscilador DEPENDE DEL MODO
+         * -lo_para_sintonia() resta el desplazamiento de frecuencia
+         * intermedia en todo menos en FM ancha, que va centrada-, asi que
+         * cambiar de modo sin reprogramar deja el oscilador donde lo
+         * queria el modo ANTERIOR mientras el mezclador digital de
+         * demod_am.c sigue girando su cuarto de tasa de muestreo pase lo
+         * que pase. La emisora se va 24 kHz y el dial no se entera.
+         *
+         * POR QUE NO SE HABIA VISTO. Kenwood no tiene FM ancha, asi que el
+         * CAT no puede PEDIRLA y los modos que si puede pedir usan todos
+         * el mismo desplazamiento: el oscilador que haga falta es el
+         * mismo y no reprogramar no se notaba. Lo que si puede el CAT es
+         * SACARTE de FM ancha, y ese es el camino que rompe.
+         *
+         * Y EN LA ZONA DEL ARMONICO ESO YA NO ES UN PITIDO FUERA DE SITIO,
+         * ES SILENCIO. Ahi arriba el oscilador se pide por arm_rx_lo(),
+         * que divide entre tres: los 24 kHz de diferencia entre FM ancha y
+         * lo demas son 8 kHz EN EL OSCILADOR, y como se recibe por el
+         * tercer armonico vuelven a ser 24 kHz en radiofrecuencia. Un
+         * programa del ordenador cambia de modo, la señal se sale del
+         * filtro del demodulador y el dial sigue marcando la frecuencia
+         * correcta, que es la peor forma de buscar una averia.
+         *
+         * Se le pasa s_tune_hz, igual que los otros nueve: el dial no se
+         * mueve, lo que se rehace es lo que cuelga de el.
+         */
+        apply_lo_tune(s_tune_hz);
         /* El modo sale en la cabecera y en la barra de abajo. Por la misma
          * razon que la frecuencia: si lo cambia un programa del ordenador y
          * la pantalla sigue diciendo lo de antes, el que esta delante de la
@@ -18997,13 +20003,20 @@ static char s_info_pie[UIG_CELLS][INFO_PIE_MAX];
  * contador de estos se mira para ver SI SUBE, no para leer su valor exacto,
  * y seis caracteres es todo lo que merece.
  */
+/*
+ * Y ESTE ERA EL MISMO BUCLE OTRA VEZ, SIN LA GUARDA - 07/12/2026.
+ *
+ * pega_txt() ya corta sin partir una letra de dos bytes por la mitad (ver
+ * su comentario). Esto era una copia del bucle de antes, asi que el pie de
+ * Informacion se podia quedar con medio caracter al final mientras los
+ * demas rotulos ya no. Hoy los pies caben todos con holgura -el mas largo
+ * que he medido son 26 de 40- asi que no es una averia que se vea: es que
+ * tener dos copias de la misma funcion con guardas distintas es como se
+ * empieza.
+ */
 static uint8_t pie_txt(char *pie, uint8_t j, const char *t)
 {
-    while ((*t != '\0') && (j < (uint8_t)(INFO_PIE_MAX - 1U))) {
-        pie[j++] = *t++;
-    }
-    pie[j] = '\0';
-    return j;
+    return pega_txt(pie, j, (uint8_t)INFO_PIE_MAX, t);
 }
 
 static uint8_t pie_num_tope(char *pie, uint8_t j, uint32_t v, uint32_t tope)
@@ -19220,6 +20233,53 @@ static const char *info_valor(uint8_t id, char *buf, char *pie)
         { const char *t = tr("", " ago");   /* ver el comentario de arriba */
           while (*t != '\0') { buf[i++] = *t++; } }
         buf[i] = '\0';
+
+        /*
+         * Y EN EL PIE, LA DERIVA DEL CRISTAL. 18/11/2026.
+         *
+         * El comentario de esta misma fila lleva meses diciendo "un
+         * cristal se va unos segundos al dia", y hasta hoy no habia donde
+         * verlo ni forma de arreglarlo. Ahora la radio lo mide sola entre
+         * dos puestas en hora y se lo mete al propio RTC -ver
+         * rtc_deriva.h-, asi que aqui sale lo que esta corrigiendo, en
+         * segundos al dia, que es la unidad en la que uno lo nota.
+         *
+         * Y mientras no haya medida, lo que falta para tenerla: sin eso,
+         * un cero y un "sin medir" se ven igual y nadie sabe si esto esta
+         * haciendo algo.
+         */
+        {
+            int32_t sd = rtc_deriva_sdia_x100();
+            uint8_t j = 0U;
+
+            if (rtc_deriva_x100() != 0) {
+                uint32_t a = (uint32_t)((sd < 0) ? -sd : sd);
+
+                j = pie_txt(pie, j, tr("corrige ", "correcting "));
+                j = pie_txt(pie, j, (sd < 0) ? "-" : "+");
+                j = pie_num(pie, j, a / 100UL);
+                j = pie_txt(pie, j, ",");
+                { char dd[3];
+                  dd[0] = (char)('0' + (a / 10UL) % 10UL);
+                  dd[1] = (char)('0' + a % 10UL);
+                  dd[2] = '\0';
+                  j = pie_txt(pie, j, dd); }
+                j = pie_txt(pie, j, tr(" s/dia", " s/day"));
+            } else {
+                uint32_t falta = rtc_deriva_sumado_s();
+
+                falta = (falta >= RTC_DERIVA_MIN_S)
+                      ? 0UL : ((RTC_DERIVA_MIN_S - falta) / 86400UL + 1UL);
+                j = pie_txt(pie, j, tr("deriva: faltan ", "drift: "));
+                j = pie_num(pie, j, falta);
+                j = pie_txt(pie, j, tr(" dias de medida",
+                                       " more days to measure"));
+            }
+            /* El cero lo pone pie_txt(): escribirlo aqui a mano se salta el
+             * recorte a INFO_PIE_MAX y pisa la celda de al lado. Lo caza
+             * tools/pie_check.py, y me lo acaba de cazar. */
+            (void)j;
+        }
         return buf;
     }
 
@@ -20232,6 +21292,39 @@ static const char *info_valor(uint8_t id, char *buf, char *pie)
     }
     case INFO_IQ: {
         /*
+         * EN MUESTREO DIRECTO ESTA FILA ES OTRA COSA - 07/12/2026.
+         *
+         * Ahi no hay par en cuadratura: las patillas estan quietas y lo
+         * que se digitaliza es la antena. Lo que la fila dice entonces es
+         * QUE SONDA esta puesta, de las ocho, y lo que el toque hace es
+         * pasar a la siguiente.
+         *
+         * ARRANCA EN LA QUE FUNCIONA, que es la 4 -canal izquierdo y las
+         * dos patillas ALTAS-. En la rama de donde viene esto la busqueda
+         * ya se termino: la sonda esta fijada en esa y con recepcion
+         * confirmada de emisoras reales de VLF en esta misma placa. Ver
+         * VLF_SONDA_BUENA en vlf.h.
+         *
+         * Las otras siete son el RESPALDO, no una busqueda: estan por si
+         * en esta unidad no sale nada con la primera. Y si no sale con
+         * ninguna, eso tambien es una respuesta -que el camino analogico
+         * de esta placa no deja pasar VLF con los interruptores quietos-,
+         * pero ya no es lo primero que hay que suponer.
+         */
+        if (s_vlf) {
+            uint8_t j = pega_txt(buf, 0U, (uint8_t)sizeof buf,
+                                 tr("Sonda ", "Probe "));
+
+            j = pega_num(buf, j, (uint8_t)sizeof buf, (uint32_t)s_vlf_sonda + 1U);
+            j = pega_txt(buf, j, (uint8_t)sizeof buf, "/8 \xc2\xb7 ");
+            j = pega_txt(buf, j, (uint8_t)sizeof buf,
+                         vlf_sonda_canal(s_vlf_sonda) ? "R" : "L");
+            j = pega_num(buf, j, (uint8_t)sizeof buf,
+                         (uint32_t)vlf_sonda_patillas(s_vlf_sonda));
+            (void)j;
+            return buf;
+        }
+        /*
          * De donde sale el par en cuadratura que alimenta al mezclador, y
          * -si es del truco de banda baja- en que zona y con que fVCO.
          *
@@ -20280,8 +21373,9 @@ static const char *info_valor(uint8_t id, char *buf, char *pie)
          * 40 kHz por esta misma razon.
          */
         if (pie && s_lo_hz != 0UL) {
-            uint32_t d = (s_tune_hz > s_lo_hz) ? (s_tune_hz - s_lo_hz)
-                                               : (s_lo_hz - s_tune_hz);
+            uint32_t lef = lo_efectivo_hz(s_tune_hz);
+            uint32_t d = (s_tune_hz > lef) ? (s_tune_hz - lef)
+                                           : (lef - s_tune_hz);
             char dec[3];
             uint8_t k;
 
@@ -20290,7 +21384,7 @@ static const char *info_valor(uint8_t id, char *buf, char *pie)
              * lado. Lo escribi a mano la primera vez y lo caso
              * tools/pie_check.py, que existe justo para esto. */
             k = pie_txt(pie, 0U, tr("emisora a ", "signal at "));
-            k = pie_txt(pie, k, (s_tune_hz >= s_lo_hz) ? "+" : "-");
+            k = pie_txt(pie, k, (s_tune_hz >= lef) ? "+" : "-");
             k = pie_num(pie, k, d / 1000UL);
             dec[0] = ',';
             dec[1] = (char)('0' + (char)((d % 1000UL) / 100UL));
@@ -22633,7 +23727,9 @@ static void mem_graba(uint8_t bk, uint8_t c)
     fil_cortes(&lo, &hi);
     m.fil_lo = lo;
     m.fil_hi = hi;
-    m.cw = cw_get_enabled() ? (uint16_t)(demod_am_get_cw_bw_hz() + 0.5f) : 0U;
+    /* El ancho que se guarda es el del FILTRO, asi que tambien en la
+     * posicion sin decodificador: cw_get_mode(). */
+    m.cw = cw_get_mode() ? (uint16_t)(demod_am_get_cw_bw_hz() + 0.5f) : 0U;
 
     if (!banco_graba(bk, c, &m)) { return; }
     /*
@@ -23831,6 +24927,18 @@ static void grid_apply(uint8_t cel)
                 s_dfu_armado = 1U;
             }
             else if (id == (uint8_t)INFO_IQ) {
+                /*
+                 * EN DIRECTO, EL TOQUE PASA A LA SIGUIENTE SONDA. Ver el
+                 * comentario de esta fila en info_valor(). El MS5351 ya
+                 * esta apagado -lo apago apply_lo_tune() al entrar-, asi
+                 * que aqui solo hay que mover las patillas y el canal.
+                 */
+                if (s_vlf) {
+                    s_vlf_sonda = (uint8_t)((s_vlf_sonda + 1U) % VLF_SONDAS);
+                    lo_gen_gd32_directo(vlf_sonda_patillas(s_vlf_sonda));
+                    sdr_rx_par_real(vlf_sonda_canal(s_vlf_sonda));
+                    break;
+                }
                 /* Rehace los 90 grados en el sitio: ni la sintonia ni el
                  * oscilador se mueven, solo se vuelve a correr la
                  * maniobra. Cuesta los 62,5 ms de la espera y un
@@ -24659,6 +25767,7 @@ static void menu_mode_preset_callback(void *widget, ui_event_t event, void *user
         if (!k_demod_modes[idx].jtty) { jtty_modo_stop(); }
         if (!k_demod_modes[idx].stanag) { stanag_modo_stop(); }
         if (!k_demod_modes[idx].ident)  { ident_modo_stop(); }
+        if (!k_demod_modes[idx].bal)    { s_bal_on = 0U; }
 
 
         /*
@@ -24787,6 +25896,7 @@ static void menu_mode_preset_callback(void *widget, ui_event_t event, void *user
         if (k_demod_modes[idx].jtty)  { (void)jtty_modo_start(); }
         if (k_demod_modes[idx].stanag) { (void)stanag_modo_start(); }
         if (k_demod_modes[idx].ident)  { (void)ident_modo_start(); }
+        if (k_demod_modes[idx].bal)    { s_bal_on = 1U; }
 
         /*
          * Y el octavo: HFDL. Mismo aviso que FT8 justo arriba y por la misma
@@ -25369,10 +26479,56 @@ static void reloj_poner(uint8_t hh, uint8_t mm)
 static void reloj_anclar(int16_t mins_locales, uint32_t atraso_ms)
 {
     extern volatile uint32_t g_msticks;
+    /*
+     * ==================================================================
+     * LA DERIVA DEL CRISTAL SE MIDE AQUI, Y AQUI ES EL UNICO SITIO
+     * ==================================================================
+     *
+     * Pedido por el usuario que propuso RWM: dos puestas en hora
+     * separadas en el tiempo dan la deriva, y a partir de ahi el reloj se
+     * corrige solo. Ver rtc_deriva.h.
+     *
+     * Y este es el sitio porque por aqui pasan TODAS las fuentes buenas
+     * -RWM, DCF77, MSF, ALS162, RBU, el RDS y el teclado en punto-. Lo
+     * que el reloj marcaba un instante antes de corregirlo es, por
+     * definicion, todo lo que se ha desviado desde la ultima correccion.
+     *
+     * Se lee ANTES de tocar el desfase, que es lo unico delicado de todo
+     * esto: una linea mas abajo y lo que se mediria seria cero siempre.
+     */
+    uint32_t marcaba = reloj_ahora_ms();
+    uint32_t epoca = 0U;
+    uint8_t  medible = 0U;
+
+    if (!rtc_hw_lxtal_failed()) {
+        rtc_hw_datetime_t dt;
+
+        rtc_hw_get(&dt);
+        epoca = rtc_cal_epoca(dt.year, dt.month, dt.day,
+                              dt.hour, dt.minute, dt.second);
+        medible = (uint8_t)(epoca != 0U);
+    }
 
     s_time_offset_ms = reloj_desfase_anclado(g_msticks, (int32_t)mins_locales,
                                              atraso_ms + RDS_CT_RETARDO_MS);
     s_hora_anclada = 1U;
+
+    if (medible) {
+        int32_t error = (int32_t)marcaba
+                      - (int32_t)reloj_ms_del_dia(g_msticks, s_time_offset_ms);
+
+        /* El error es de segundos, no de horas: lo que cruza la medianoche
+         * es la vuelta del contador, no una deriva de doce horas. */
+        while (error >  43200000L) { error -= 86400000L; }
+        while (error < -43200000L) { error += 86400000L; }
+
+        if (rtc_deriva_ancla(epoca, error) == RTC_DERIVA_OK) {
+            (void)rtc_hw_deriva_pon(rtc_deriva_x100());
+            settings_mark_dirty();
+            debug_print_dec("reloj: deriva (centesimas de ppm)",
+                            (uint32_t)rtc_deriva_x100());
+        }
+    }
 
     /*
      * Y al RTC, con el segundo SI: esto viene anclado a un borde de minuto de
@@ -26018,7 +27174,7 @@ static void det_sync(void)
         while (s_fil_det[i] != '\0') { i++; }
         s_fil_det[i++] = ' '; s_fil_det[i++] = 'H'; s_fil_det[i++] = 'z';
         s_fil_det[i] = '\0';
-        if (cw_get_enabled()) {
+        if (cw_get_mode()) {
             /* En CW lo que hay es un paso banda y un solo mando: su
              * ancho. Enseñar dos cortes que no se estan usando seria
              * enseñar un ajuste que no hace nada. */
@@ -26584,6 +27740,7 @@ static void apply_lo_tune(uint32_t freq_hz)
 {
     uint8_t is_wfm;
     uint8_t cambia_gen;
+    uint8_t vlf_ahora;
     uint32_t lo_antes;
 
     /*
@@ -26592,7 +27749,7 @@ static void apply_lo_tune(uint32_t freq_hz)
      * revision a fondo de espejos y armonicos. ***
      * ==================================================================
      *
-     * LO QUE PASABA. El preset "APRS 70" son 432,500 MHz y TUNE_MAX_HZ son
+     * LO QUE PASABA. El preset "APRS 70" eran 432,500 MHz y TUNE_MAX_HZ son
      * 180. menu_band_preset_callback() escribia los 432,5 en s_tune_hz SIN
      * recortar -el recorte solo estaba en el camino del CONFIG.CSV- y
      * llamaba aqui. El sintetizador no puede dar cuadratura ahi, asi que
@@ -26618,14 +27775,122 @@ static void apply_lo_tune(uint32_t freq_hz)
      * Y SE ESCRIBE DE VUELTA EN s_tune_hz, que es lo que hace que la
      * cabecera, el oscilador y el filtro digan los tres lo mismo. Recortar
      * solo para el calculo dejaria el dial mintiendo igual.
+     *
+     * *** Y EL PRESET QUE LO TRAJO YA NO ESTA - 21/11/2026. *** "APRS 70"
+     * se ha quitado de k_band_presets[]: prometia una banda fuera del
+     * alcance y el recorte te dejaba en 180,000 MHz. ESTO NO SE TOCA por
+     * eso: el recorte nunca estuvo aqui por ese boton, sino por todas las
+     * demas puertas, y las demas siguen abiertas.
      */
     if (freq_hz < (uint32_t)TUNE_MIN_HZ) { freq_hz = (uint32_t)TUNE_MIN_HZ; }
     if (freq_hz > (uint32_t)TUNE_MAX_HZ) { freq_hz = (uint32_t)TUNE_MAX_HZ; }
     s_tune_hz = freq_hz;
 
+    /*
+     * Y LA VUELTA DE LA BANDA LATERAL DEL ARMONICO, QUE SE LE DA AL
+     * OSCILADOR - 07/12/2026.
+     *
+     * Por el tercer armonico la banda lateral sale invertida, y lo que lo
+     * deshace es intercambiar los dos registros de fase del MS5351: ahi
+     * los +90 grados pasan a ser -90, que por tres son -270, o sea los
+     * mismos +90 de siempre. Lo que llega al convertidor queda igual que
+     * en cualquier otra banda y aguas abajo no se entera nadie. El
+     * razonamiento entero esta delante de ms5351_armonico() en ms5351.h.
+     *
+     * VA AQUI, antes de tocar el oscilador, porque es la sintonia de unas
+     * lineas mas abajo la que escribe esas fases: puesto despues, la
+     * primera sintonia de cada cruce las escribiria con el estado de la
+     * zona de la que vienes. Es la misma razon por la que rf_lpf_zona_arm()
+     * va justo debajo, y la misma trampa.
+     */
+    /*
+     * Y EL MODO SE MIRA AQUI ARRIBA, QUE ANTES SE MIRABA DESPUES
+     * - 10/12/2026. Las dos lineas de zona que vienen ahora deciden por el
+     * CENTRO efectivo -ver arm_centro_hz()-, y el centro depende de si es
+     * WFM: la WFM va centrada y las demas llevan el desplazamiento de la
+     * intermedia. Leerlo despues obligaria a escribir la regla dos veces.
+     */
     is_wfm = (demod_am_get_mode() == DEMOD_MODE_WFM) ? 1U : 0U;
+
+    ms5351_armonico((uint8_t)(arm_rx_n(arm_centro_hz(freq_hz, is_wfm)) != 1U));
+
+    /*
+     * Y EL BANCO DE FILTROS DE ENTRADA, QUE ELEGIA CON EL NUMERO
+     * EQUIVOCADO - 06/12/2026.
+     *
+     * rf_lpf_select() recibe SIEMPRE la frecuencia del OSCILADOR, y en los
+     * tres sitios desde los que se llama: los dos de dentro del driver del
+     * MS5351 y el del generador del GD32, mas abajo en esta misma funcion.
+     * Abajo da igual, porque oscilador y señal se llevan 24 kHz. Aqui
+     * arriba el oscilador es UN TERCIO de lo que suena, asi que la tabla
+     * del banco elegia por una banda que no se esta escuchando: con el
+     * dial en 439 se queda en el rango 4 por casualidad, pero con el dial
+     * entre 180 y 363 el oscilador cae entre 60 y 121 y sale el rango 3,
+     * un paso-bajo de 120 MHz delante de una señal de 300.
+     *
+     * SE LE PASA LA ZONA Y NO UNA FRECUENCIA porque el driver del MS5351
+     * solo conoce el oscilador, y desde el oscilador solo no se puede
+     * saber si 146 MHz son 146 MHz o son 439: son el mismo oscilador. El
+     * unico que lo sabe es este punto, que es por donde pasa el dial. Ver
+     * rf_lpf_zona_arm() y s_zona_arm en rf_lpf.c.
+     *
+     * Y VA AQUI, antes de tocar el oscilador, por la misma razon que la
+     * vuelta de la I/Q de la linea de arriba y por una mas: rf_lpf_select()
+     * lo llama ms5351_set_lo_freq() desde DENTRO, unas lineas mas abajo.
+     * Puesto despues, la primera sintonia de cada cruce elegiria el filtro
+     * con la regla de la zona de la que vienes.
+     */
+    rf_lpf_zona_arm((uint8_t)(arm_rx_n(arm_centro_hz(freq_hz, is_wfm)) != 1U));
+
+    /*
+     * EL MUESTREO DIRECTO DE VLF, Y EL ORDEN IMPORTA - 07/12/2026.
+     *
+     * Tres pasos y SIEMPRE en este orden, que esta escrito tambien en
+     * vlf.h: primero quien decide la tasa, luego el acotado CON esa tasa
+     * ya puesta, y por ultimo la pregunta de si toca directo. Al reves, un
+     * dial de 12 kHz con 192 kHz puestos se subiria a 30 kHz antes de que
+     * nadie mirase si habia que bajar la tasa, y el tramo nuevo no se
+     * podria alcanzar nunca.
+     *
+     * tasa_pon() reconfigura el codec y vuelve a aplicar esta misma
+     * frecuencia, asi que la reentrada esta acotada: cuando vuelve, la
+     * tasa ya es la buena y esta rama no se repite.
+     */
+    if (vlf_fija_tasa(freq_hz, is_wfm) && tasa_idx() != 1U) {
+        tasa_pon(1U);   /* 1 = 96 kHz, ver tasa_idx() */
+        return;
+    }
+    freq_hz = vlf_clamp(freq_hz, is_wfm, tasa_cruda_hz());
+    s_tune_hz = freq_hz;
+    vlf_ahora = vlf_directo(freq_hz, is_wfm, tasa_cruda_hz());
+
     lo_antes = s_lo_hz;
     cambia_gen = 0U;
+
+    /*
+     * ENTRAR O SALIR DEL DIRECTO ES CAMBIAR DE CAMINO DE RADIO, igual que
+     * cruzar al armonico o cambiar de generador: hay que reprogramar
+     * aunque los hercios no se muevan, y hay que tirar el FIR de la I/Q
+     * -lo que aprendio con el mezclador conmutando no vale con las
+     * patillas quietas-.
+     *
+     * EL CORRECTOR PLANO NO SE TOCA, por lo medido en antena el
+     * 29/10/2026 y por una razon mas aqui: en directo la Q es cero por
+     * construccion, asi que no hay espejo que medir ni que corregir. Lo
+     * que se hace es APAGAR el corrector mientras dure, no olvidarlo.
+     */
+    if (s_vlf != vlf_ahora) {
+        s_vlf = vlf_ahora;
+        cambia_gen = 1U;
+        s_lo_hz = 0UL;
+        sdr_rx_iqbal((uint8_t)(!vlf_ahora));
+        /* Ver zoom_cabe(): en directo el zoom se queda en 1x. */
+        if (!zoom_cabe() && s_spec_zoom != SPEC_ZOOM_1X) {
+            s_spec_zoom = SPEC_ZOOM_1X;
+            zoom_decimators_init();
+        }
+    }
+
     /*
      * Donde va el oscilador. Antes era una linea -freq menos Fs/4- porque la
      * relacion entre sintonia y oscilador era fija; ahora la decide
@@ -26633,8 +27898,16 @@ static void apply_lo_tune(uint32_t freq_hz)
      * que la sintonia se haya salido de la ventana. Ver el bloque del NCO de
      * mas arriba.
      */
-    uint32_t actual_lo_hz = lo_para_sintonia(freq_hz, is_wfm);
-    uint8_t want_gd32 = (actual_lo_hz < LO_GEN_CROSSOVER_HZ) ? 1U : 0U;
+    uint32_t actual_lo_hz = vlf_ahora ? 0UL : lo_para_sintonia(freq_hz, is_wfm);
+    /*
+     * TRES ESTADOS Y NO DOS desde el muestreo directo: 0 = manda el
+     * MS5351, 1 = manda el temporizador del GD32, 2 = no manda ninguno y
+     * las patillas se quedan quietas. El dos tiene que contar como "el
+     * MS5351 esta apagado" para el cruce de abajo, porque lo esta: por eso
+     * comparte la rama del uno.
+     */
+    uint8_t want_gd32 = vlf_ahora ? 2U
+                      : ((actual_lo_hz < LO_GEN_CROSSOVER_HZ) ? 1U : 0U);
     uint8_t ok = 1U;
 
     /* Only touch the OTHER side when actually crossing the boundary -
@@ -26643,10 +27916,38 @@ static void apply_lo_tune(uint32_t freq_hz)
      * discipline ms5351.c's own s_last_div/s_last_lowf_zone checks
      * already use. */
     if (want_gd32 != s_lo_source_is_gd32) {
-        if (want_gd32) {
-            (void)ms5351_lo_disable();
+        if (want_gd32 != 0U) {
+            /* Y SI EL APAGADO FALLA, NO SE SIGUE. El valor que devuelve
+             * ms5351_lo_disable() se tiraba, asi que un I2C que no
+             * contesta dejaba el MS5351 excitando las lineas compartidas
+             * y justo despues se arrancaba encima el temporizador del
+             * GD32: dos excitadores en contrafase sobre el mismo nodo,
+             * que es lo que destruye la cuadratura. Si no se ha podido
+             * apagar el otro generador, no se pincha nada: se sale y la
+             * radio se queda como estaba. */
+            if (!ms5351_lo_disable()) { return; }
         } else {
             lo_gen_gd32_stop();
+        }
+        /*
+         * Y EN DIRECTO, LAS PATILLAS QUIETAS. El MS5351 ya esta apagado
+         * -la rama de arriba, que es la misma para el 1 y el 2-, asi que
+         * ahora se pueden poner PA6 y PA7 como salidas fijas: los
+         * interruptores del mezclador dejan de conmutar y la antena llega
+         * al convertidor sin mezcla ninguna.
+         *
+         * CUAL DE LAS CUATRO COMBINACIONES ES LA BUENA NO SE SABE, y no se
+         * puede saber leyendo: depende de como esten cableados esos
+         * interruptores. Se recorren con antena desde la fila "Cuadratura
+         * I/Q" de Informacion. Ver vlf_sonda_patillas() en vlf.h.
+         */
+        if (want_gd32 == 2U) {
+            lo_gen_gd32_directo(vlf_sonda_patillas(s_vlf_sonda));
+            sdr_rx_par_real(vlf_sonda_canal(s_vlf_sonda));
+            (void)rf_lpf_select(0UL);
+            s_lo_pedido_hz = 0UL;
+        } else {
+            sdr_rx_par_real(0U);
         }
         s_lo_source_is_gd32 = want_gd32;
         cambia_gen = 1U;
@@ -26659,6 +27960,49 @@ static void apply_lo_tune(uint32_t freq_hz)
     }
 
     /*
+     * CRUZAR AL ARMONICO ES CAMBIAR DE CAMINO, AUNQUE EL OSCILADOR NO SE
+     * MUEVA - 07/12/2026.
+     *
+     * Las dos llamadas de mas arriba -ms5351_armonico() y rf_lpf_zona_arm()-
+     * se hacen en cada sintonia, pero quien de verdad escribe los registros
+     * de fase es ms5351_set_lo_freq(), y a esa solo se la llama si cambia
+     * el oscilador. Resulta que PUEDE NO CAMBIAR: en el fundamental el
+     * oscilador es dial - 24 kHz y en el armonico es (dial - 24 kHz) / 3,
+     * asi que el dial 146.432.666 y el dial 439.250.000 piden EL MISMO
+     * oscilador, 146.408.666. Saltando de uno al otro no se reprogramaba
+     * nada y la radio se quedaba en 70 cm con la cuadratura de 2 m: la
+     * banda lateral al reves y el espejo encima.
+     *
+     * Y hay una segunda cosa que tampoco se enteraba. Mas abajo, el FIR de
+     * la I/Q solo se tira cuando cambia el GENERADOR o cuando el oscilador
+     * se va lejos; cruzar al armonico no es ni una cosa ni la otra -son
+     * 932 kHz contra una ventana de 18 MHz- pero el camino de radio es
+     * otro: otro filtro de entrada, otro recorrido y la cuadratura dada la
+     * vuelta en el oscilador. Los coeficientes aprendidos en 2 m ahi no
+     * corrigen, fabrican.
+     *
+     * Se arregla con el mismo gesto que el cruce de generador: poner el
+     * oscilador apuntado a cero -que fuerza la reprogramacion aunque los
+     * hercios coincidan- y levantar cambia_gen, que es lo que mas abajo
+     * tira el FIR.
+     *
+     * EL CORRECTOR PLANO NO SE TOCA, igual que en el cruce de generador y
+     * por la misma razon medida en antena el 29/10/2026: olvidarlo no lo
+     * deja "sin corregir de mas", lo deja SIN CORREGIR, y el theta de la
+     * banda de al lado quita mas espejo que cero.
+     */
+    {
+        static uint8_t s_arm_zona = 0xFFU;
+        uint8_t arm_ahora = (uint8_t)(arm_rx_n(arm_centro_hz(freq_hz, is_wfm)) != 1U);
+
+        if (arm_ahora != s_arm_zona) {
+            s_arm_zona = arm_ahora;
+            cambia_gen = 1U;
+            s_lo_hz = 0UL;
+        }
+    }
+
+    /*
      * Reprogramar SOLO si de verdad cambia. Antes no hacia falta la
      * comprobacion -el oscilador cambiaba en cada clic por definicion- y con
      * el NCO es justo al reves: lo normal es que NO cambie, y escribirle los
@@ -26666,7 +28010,12 @@ static void apply_lo_tune(uint32_t freq_hz)
      * un chasquido en el audio por nada. Esto es, de hecho, lo que hace que
      * el NCO se note: sintonizar deja de tocar el hardware.
      */
-    if (actual_lo_hz != s_lo_hz) {
+    /*
+     * EN DIRECTO NO HAY OSCILADOR QUE PROGRAMAR. Los dos generadores estan
+     * apagados y las patillas quietas: pasar de aqui pediria cero hercios
+     * a uno de los dos, que es justo lo que no hay que hacer.
+     */
+    if (!vlf_ahora && (actual_lo_hz != s_lo_hz)) {
         if (want_gd32) {
             ok = lo_gen_gd32_set_freq(actual_lo_hz);
             if (!ok) {
@@ -26894,6 +28243,68 @@ static void apply_lo_tune(uint32_t freq_hz)
     }
 
     /*
+     * ==================================================================
+     * Y CRUZAR ENTRE EL FUNDAMENTAL Y EL ARMONICO TAMBIEN LO TIRA, AUNQUE
+     * EL OSCILADOR NO SE HAYA MOVIDO. 06/12/2026.
+     * ==================================================================
+     *
+     * *** EL UMBRAL DE ARRIBA NO PUEDE VER ESTE CAMBIO, Y NO ES QUE SE LE
+     * ESCAPE POR POCO: ES QUE MIDE OTRA COSA. ***
+     *
+     * El umbral mira cuanto se ha movido el OSCILADOR, que es un buen
+     * indicador mientras el dial y el oscilador vayan juntos. Por encima
+     * de los 180 MHz ya no van: el oscilador es un TERCIO del dial, asi
+     * que
+     *
+     *     dial 439 MHz  ->  oscilador 146,4 MHz
+     *     dial 145 MHz  ->  oscilador 145,0 MHz
+     *
+     * y bajar de 70 cm a 2 metros -media radio- mueve el oscilador 1,4
+     * MHz contra un limite que ahi arriba vale ~18 MHz (el mayor entre la
+     * ventana y el 12,5 % de 146 MHz). No se olvida NADA, y el FIR
+     * aprendido en 70 cm se queda puesto en 2 metros.
+     *
+     * Y en el borde se puede llegar al caso extremo: con el dial en 180,0
+     * MHz y con el dial en 540,0 MHz el oscilador es EL MISMO, 180 MHz. El
+     * bloque de arriba ni siquiera entra, porque cuelga de que s_lo_hz
+     * haya cambiado. Por eso esto va fuera de el y no dentro.
+     *
+     * POR QUE HAY QUE TIRARLO IGUAL. Son dos CAMINOS DE RADIOFRECUENCIA
+     * distintos con el mismo oscilador: abajo mezcla el fundamental, con
+     * sus 90 grados entre las dos copias del reloj; arriba mezcla el
+     * tercer armonico, donde esos 90 valen 270 y el error de reparto del
+     * clon de reloj se multiplica por tres con ellos. El desequilibrio no
+     * se parece: no es el mismo medido un poco mas lejos, es otro. Y lo
+     * que hace un FIR equivocado esta medido en iqbal.h -hasta 19 dB PEOR
+     * que no corregir-, asi que conservarlo no es "aprovechar lo que
+     * habia".
+     *
+     * EL PLANO NO SE TOCA, igual que en las dos ramas de arriba y por el
+     * mismo motivo, que ademas se aprendio con la radio delante el
+     * 29/10/2026: el plano es el corrector grande, su estimador vuelve a
+     * medir solo en diez segundos, y dejarlo a cero en una banda poblada
+     * no deja la radio "sin corregir de mas", la deja SIN CORREGIR. El
+     * theta de la zona de al lado quita mas espejo que un cero.
+     *
+     * Y s_iqfir_lo_hz TAMPOCO SE TOCA, que es la otra cosa que podria
+     * parecer que falta. Es la referencia del umbral de arriba, y al
+     * cruzar el borde el oscilador esta donde estaba -ese es justo el
+     * problema que se acaba de describir-, asi que la referencia ya es
+     * buena. Reponerla aqui solo serviria para pisar un valor correcto.
+     */
+    {
+        static uint8_t s_iqfir_arm = 0U;   /* por que armonico se aprendio */
+        uint8_t arm_ahora = arm_rx_n(arm_centro_hz(freq_hz, is_wfm));
+
+        if (s_iqfir_arm != arm_ahora) {
+            /* Al arrancar no hay nada aprendido que tirar, pero tirarlo
+             * no cuesta nada y deja una rama menos que mirar. */
+            iqbal_fir_olvida();
+            s_iqfir_arm = arm_ahora;
+        }
+    }
+
+    /*
      * Y el desplazamiento digital, que es EXACTAMENTE la distancia entre lo
      * que se sintoniza y lo que hay programado. Se pone aqui, en la misma
      * funcion que programa el oscilador y sin nada en medio, porque los dos
@@ -26901,9 +28312,30 @@ static void apply_lo_tune(uint32_t freq_hz)
      * canal. Se calcula de s_lo_hz -lo que quedo de verdad-, no de
      * actual_lo_hz, para que un fallo al programar no deje la cuenta mintiendo.
      */
+    /*
+     * Y EN DIRECTO ESTA MISMA LINEA YA HACE LO QUE HACE FALTA - 08/12/2026.
+     *
+     * Dije que faltaba hacer que el mezclador digital bajase por el dial en
+     * vez de por la intermedia. No falta: en directo s_lo_hz vale CERO -no
+     * hay oscilador que programar y el bloque que lo escribe se salta-, asi
+     * que lo_efectivo_hz() da cero y esta resta es el dial entero. Con el
+     * dial en 23.400 Hz, el mezclador baja 23.400 Hz. Ya estaba.
+     *
+     * El tope del mezclador a 96 kHz son 40.000 Hz (NCO_OFF_MAX_96K), o sea
+     * que los 43 kHz de techo del tramo se pasan por 3 kHz. Entre 40 y 43
+     * se vera en el espectro y no se oira bien; esta anotado y no medido.
+     *
+     * LO QUE SI LE FALTA AL AUDIO es otra cosa: en directo la Q no trae
+     * señal -es el otro canal del convertidor, y la antena esta en uno
+     * solo-, asi que al bajar una señal REAL se oye ella y su espejo
+     * encima. Sacar una banda lateral de una señal real pide una Hilbert,
+     * que son unos 1.400 bytes de estado contra los 904 que quedan. La
+     * rama ajena tampoco lo hace: su VLF es para VER.
+     */
     if (ok) {
         demod_am_set_mix_hz(is_wfm ? 0.0f
-                                   : (float)((int64_t)freq_hz - (int64_t)s_lo_hz));
+                                   : (float)((int64_t)freq_hz
+                                             - (int64_t)lo_efectivo_hz(freq_hz)));
         /*
          * Y EL APRENDIZAJE DEL CORRECTOR DE ESPEJO, AQUI TAMBIEN
          * 30/10/2026, con el agujero del centro del NCO ya quitado.
@@ -27979,7 +29411,7 @@ static void hfdl_chapa(void)
     static const char *const k_fase_en[4] = {
         "searching", "half a signal", "almost", "LOCKED"
     };
-    const char *const *k_fase = (idioma() == IDIOMA_EN) ? k_fase_en : k_fase_es;
+    const char *const *k_fase = PAR_IDIOMA(k_fase_es, k_fase_en);
     uint8_t e = hfdl_modo_estado();
 
     if (e > 3U) { e = 3U; }
@@ -28516,6 +29948,20 @@ static void ais_chapa(void)
     s_digi.chip = chapa;
 }
 
+/*
+ * LA BANDERA DE UN RENGLON DE LA LISTA, para ui_digi.c.
+ *
+ * ui_digi.c no sabe de BD.BIN ni de paises: le pasas esto y lo llama. Ver
+ * ui_digi_state_t::bandera para el porque.
+ *
+ * El pixel de menos en la y es para centrarla sobre la linea de texto: la
+ * letra mide 14 y la bandera 16.
+ */
+static uint8_t digi_bandera(gfx2_surf_t *s, int16_t x, int16_t y, uint8_t pais)
+{
+    return bandera_pinta(s, x, (int16_t)(y - 1), pais, BANDERA_CHICA);
+}
+
 static void ft8_chapa(void)
 {
     uint8_t i = 0U;
@@ -28836,10 +30282,62 @@ static void ft8_panel_reinicia(void)
 #define FT8_MAPA_H (int16_t)(FT8_PANEL_H - UDG_HDR_H)
 
 /* La caja, colocada la primera vez y conservada despues. Ver s_mapa_caja. */
+/*
+ * EN BALIZAS EL MAPA ES EL MUNDO ENTERO Y NO HAY ZOOM - 10/12/2026,
+ * pedido por el usuario con esas palabras.
+ *
+ * Y tiene sentido: en los otros cinco modos los puntos salen de lo que se
+ * esta recibiendo, que puede estar todo en media Europa, y entonces
+ * acercarse es lo unico que deja leerlo. Aqui son DIECIOCHO balizas fijas
+ * repartidas a proposito por los cinco continentes, y el reparto ES la
+ * informacion: acercarse no enseña mas, esconde las otras.
+ *
+ * Esta en UNA funcion porque son CUATRO sitios los que tienen que saberlo
+ * -la caja, los mandos dibujados, el toque en los mandos y el mando de la
+ * rueda- y una lista escrita cuatro veces es exactamente como se consigue
+ * que el boton se pinte y no responda, que es el fallo que acaba de
+ * costar esta misma pantalla.
+ */
+static uint8_t mapa_con_zoom(void)
+{
+    return (uint8_t)(!bal_modo_activo());
+}
+
+/*
+ * Y EN BALIZAS EL MAPA NO SE ENCIENDE: YA ESTA - 10/12/2026, pedido asi.
+ *
+ * En los otros cinco modos el mapa es una VISTA ALTERNATIVA de la lista y
+ * se conmuta con el quinto boton. En balizas no hay lista que conmutar:
+ * cinco renglones diciendo quien emite en cada banda es exactamente lo
+ * mismo que el mapa dice mejor, con el sitio puesto.
+ *
+ * Asi que el modo ENTRA con el mapa, y no hay boton "Mapa" que tocar: un
+ * boton que solo puede estar pulsado no es un boton, es un cartel.
+ *
+ * Se pregunta por aqui y no se toca s_ft8_mapa al entrar en el modo
+ * porque esa variable es del OTRO mecanismo -el que recuerda si dejaste
+ * el mapa puesto en FT8- y escribirla desde aqui mezclaria las dos cosas:
+ * al salir de balizas te encontrarias FT8 con el mapa puesto sin haberlo
+ * pedido.
+ */
+static uint8_t mapa_puesto(void)
+{
+    return (uint8_t)(s_ft8_mapa || bal_modo_activo());
+}
+
 static mapa_caja_t *mapa_caja(void)
 {
     if (!s_mapa_puesta) {
         s_mapa_puesta = 1U;
+        mapa_pon(&s_mapa_caja, 0, FT8_MAPA_Y, (int16_t)MAIN_W, FT8_MAPA_H);
+    }
+    /*
+     * Y si venimos de un modo donde si hay zoom, se deshace. mapa_pon()
+     * deja escala 1 y el mundo centrado, que es justo lo que hace falta;
+     * se mira la escala antes para no rehacer la caja -y con ella la
+     * ventana de la flash- en cada fotograma.
+     */
+    if (!mapa_con_zoom() && s_mapa_caja.esc != 1U) {
         mapa_pon(&s_mapa_caja, 0, FT8_MAPA_Y, (int16_t)MAIN_W, FT8_MAPA_H);
     }
     return &s_mapa_caja;
@@ -28876,6 +30374,36 @@ static gfx2_rgba_t marca_color(uint8_t viva)
 /* Los minutos UTC del fotograma. Los lee ft8_mapa_draw() UNA vez y los usa
  * ft8_mapa_pinta(), que corre dieciocho. Ver su comentario. */
 static uint16_t s_mapa_ahora;
+
+/*
+ * UNA BALIZA QUE SE SALE DEL MAPA, PEGADA AL BORDE - 10/12/2026.
+ *
+ * VE8AT esta en Eureka, Nunavut, a 80 grados norte, y el mapa del mundo
+ * de esta radio no llega tan arriba: su pixel cae SIETE por encima del
+ * borde -medido en sim/baliza_pant.c-. mapa_marca() se recorta sola, asi
+ * que no se pintaba NADA: el boton decia "VE8AT Canada" y en el mapa no
+ * habia ninguna marca encendida.
+ *
+ * Eso es peor que la imprecision de arrimarla: la que estas oyendo tiene
+ * que verse. Siete pixeles de 288 son el 2 % del alto del mapa, y
+ * pegandola al borde se lee lo que de verdad pasa -"esta por ahi arriba,
+ * fuera de lo que el mapa dibuja"- en vez de no leerse nada.
+ *
+ * Se hace con las dieciocho y no solo con la que emite, para que una
+ * marca no cambie de sitio al tocarle el turno.
+ *
+ * Y se hace AQUI y no dentro de mapa_marca(): alli recortar es lo
+ * correcto -un avion que se sale del mapa no esta en el borde, esta fuera
+ * de la ventana que estas mirando-. Esto es otra cosa: no hay ventana que
+ * mover, el mapa es el mundo entero y la baliza esta donde esta.
+ */
+static void bal_al_borde(const mapa_caja_t *c, int16_t *px, int16_t *py)
+{
+    if (*px < c->x)                           { *px = c->x; }
+    if (*px >= (int16_t)(c->x + c->w))        { *px = (int16_t)(c->x + c->w - 1); }
+    if (*py < c->y)                           { *py = c->y; }
+    if (*py >= (int16_t)(c->y + c->h))        { *py = (int16_t)(c->y + c->h - 1); }
+}
 
 static void ft8_mapa_pinta(gfx2_surf_t *s, void *ctx)
 {
@@ -28987,6 +30515,106 @@ static void ft8_mapa_pinta(gfx2_surf_t *s, void *ctx)
             if (!mapa_loc_a_px(&caja, loc, &px, &py)) { continue; }
             mapa_marca(s, &caja, px, py, (uint8_t)(r <= 3U),
                        marca_color((uint8_t)(r <= 3U)));
+        }
+    } else if (bal_modo_activo()) {
+        /*
+         * LAS BALIZAS NCDXF EN EL MAPA - 10/12/2026, pedido por el usuario
+         * al enseñarle una foto de la pantalla sin mapa.
+         *
+         * Este es el modo donde el mapa dice MAS, y es el unico que lo
+         * tenia todo hecho y no lo usaba: dieciocho balizas repartidas por
+         * el mundo, cada una con su localizador ya en baliza.c, y en cada
+         * ranura de diez segundos se sabe exactamente cual esta emitiendo
+         * en la frecuencia que estas escuchando.
+         *
+         * SE PINTAN LAS DIECIOCHO, no solo la que emite. Una sola marca
+         * saltando por el mapa cada diez segundos no deja ver el reparto,
+         * que es lo que hace entender la red de un vistazo: tres en
+         * America, dos en Africa, dos en Asia... La que emite va RELLENA y
+         * las demas huecas, que es el mismo codigo visual que el resto de
+         * modos -mapa_marca() con `viva`- y aqui significa literalmente lo
+         * que dice: esa esta en el aire ahora mismo.
+         *
+         * Y VA LA ULTIMA, DESPUES del bucle, para que quede ENCIMA. En el
+         * Caribe y en Europa hay balizas que a escala 1 caen casi en el
+         * mismo pixel; si la que emite se pintara en su turno, la de al
+         * lado la taparia y el resalte no diria nada. Es el mismo fallo
+         * que ya salio en JTTY con el orden de los renglones, anotado mas
+         * arriba.
+         *
+         * SIN RELOJ EN HORA NO SE RESALTA NINGUNA. Sin hora no se sabe la
+         * ranura, y resaltar una al azar seria inventarse quien esta
+         * emitiendo. Se pintan las dieciocho huecas y el panel ya avisa
+         * con su chapa "sin hora".
+         */
+        uint8_t emite = 0xFFU;
+        uint8_t i;
+
+        /* La que se resalta es LA ELEGIDA, no "la que esta en tal banda":
+         * lo que el boton rota son balizas. Si ahora mismo esta callada
+         * se resalta igual -es la que sigues- y la lista de abajo ya dice
+         * si esta en el aire o no. */
+        if (bal_hora_hay()) { emite = s_bal_sel; }
+
+        for (i = 0U; i < (uint8_t)BALIZA_N; i++) {
+            if (i == emite) { continue; }
+            if (!mapa_loc_a_px(&caja, baliza_loc(i), &px, &py)) { continue; }
+            bal_al_borde(&caja, &px, &py);
+            mapa_marca(s, &caja, px, py, 0U, marca_color(0U));
+        }
+        /*
+         * AQUI HABIA UN RENGLON con el indicativo, el pais, el azimut y
+         * los kilometros, encima del mapa. Se ha ido al BOTON que rota,
+         * pedido asi el 10/12/2026: eran dos sitios para lo mismo, y el
+         * boton es el que dice a quien sigues.
+         *
+         * Lo que se queda en el mapa es el indicativo pegado a la marca,
+         * que es otra cosa: ahi dice DONDE, no quien.
+         */
+        if (emite < (uint8_t)BALIZA_N
+            && mapa_loc_a_px(&caja, baliza_loc(emite), &px, &py)) {
+            bal_al_borde(&caja, &px, &py);
+            mapa_marca(s, &caja, px, py, 1U, marca_color(1U));
+            /*
+             * Y SU INDICATIVO AL LADO. Sin el, el mapa dice "ahora emite
+             * una de por aqui" y hay que mirar la lista para saber cual,
+             * que es justo el viaje que el mapa venia a quitar.
+             *
+             * A la derecha de la marca y un poco arriba, salvo que se
+             * salga por el borde: entonces al otro lado. Son seis letras
+             * como mucho -el indicativo mas largo de las dieciocho es
+             * 4U1UN- y asi no se pierde ninguno en el canto del mapa.
+             *
+             * EL RECORTE A LA CAJA, ARRIBA, NO SOBRA. mapa_marca() lo
+             * lleva dentro y no pinta fuera, pero gfx2_text() NO: escribe
+             * donde se le diga. Y hay una baliza que se sale de verdad,
+             * VE8AT, en Eureka (Nunavut, 80 N): el mapa del mundo no llega
+             * tan al norte y su pixel cae SIETE por encima del borde de
+             * arriba -medido en sim/baliza_pant.c-. Sin esta condicion, su
+             * turno pintaba "VE8AT" encima de la cabecera del panel.
+             *
+             * Cuando le toca a ella no se resalta ninguna, y esta bien
+             * asi: el renglon de la lista sigue diciendo quien emite. Lo
+             * que no se puede hacer es ponerla en el borde como si
+             * estuviera ahi.
+             */
+            {
+                const char *c = baliza_call(emite);
+                int16_t     w = gfx2_text_w(c, &font_ui_14b);
+                int16_t     tx = (int16_t)(px + 8);
+                int16_t     ty;
+
+                if (tx + w > (int16_t)MAIN_W - 2) {
+                    tx = (int16_t)(px - 8 - w);
+                }
+                if (tx < 2) { tx = 2; }
+                /* Y el rotulo tampoco se sale por arriba: con la marca
+                 * pegada al borde, py - 8 cae sobre la cabecera del
+                 * panel, que gfx2_text() NO recorta. */
+                ty = (int16_t)(py - 8);
+                if (ty < caja.y) { ty = caja.y; }
+                gfx2_text(s, tx, ty, c, &font_ui_14b, marca_color(1U));
+            }
         }
     } else if (hfdl_modo_activo()) {
         uint32_t n = hfdl_modo_aviones();
@@ -29105,7 +30733,7 @@ static void ft8_mapa_pinta(gfx2_surf_t *s, void *ctx)
      * demas, que es lo que los hace legibles sobre cualquier cosa. Los
      * dibuja mapa.c, que es tambien quien dice donde estan cuando llega un
      * toque - ver mapa_zoom_hit()-. */
-    mapa_zoom_botones(s, &caja);
+    if (mapa_con_zoom()) { mapa_zoom_botones(s, &caja); }
 
     /*
      * LA FICHA DEL ELEGIDO, la ultima de todas y a la derecha de los
@@ -29185,6 +30813,40 @@ static int16_t campo_i16(const char *l, uint8_t n)
     return (int16_t)(sg * v);
 }
 
+/*
+ * UN DECIMAL CON SIGNO, EN DECIMAS. "+0,3" -> 3, "-1,2" -> -12, "+0,0" -> 0.
+ *
+ * Es para el DT de FT8. La coma es la que escribe ft8_decoder.c; se admite
+ * tambien el punto porque no cuesta nada y porque una lista traducida
+ * podria cambiarla.
+ *
+ * Devuelve MAPA_ETI_SIN_DATO si el campo esta vacio o no empieza por un
+ * numero: un cero ahi querria decir "desfase cero", que es otra cosa.
+ */
+static int16_t campo_dec1(const char *l, uint8_t n)
+{
+    const char *p = campo_n(l, n);
+    int16_t v = 0, sg = 1;
+    uint8_t digitos = 0U;
+
+    while (*p == ' ') { p++; }
+    if (*p == '-') { sg = -1; p++; }
+    else if (*p == '+') { p++; }
+    while (*p >= '0' && *p <= '9') {
+        v = (int16_t)(v * 10 + (int16_t)(*p - '0'));
+        if (v > 3000) { v = 3000; }
+        digitos++;
+        p++;
+    }
+    if (digitos == 0U) { return (int16_t)MAPA_ETI_SIN_DATO; }
+    v = (int16_t)(v * 10);
+    if (*p == ',' || *p == '.') {
+        p++;
+        if (*p >= '0' && *p <= '9') { v = (int16_t)(v + (*p - '0')); }
+    }
+    return (int16_t)(sg * v);
+}
+
 /* "HH:MM" a minutos del dia. 0xFFFF si el campo no tiene esa forma. */
 static uint16_t campo_hhmm(const char *l, uint8_t n)
 {
@@ -29216,6 +30878,14 @@ static void mapa_eti_llena(const mapa_caja_t *caja)
      * significa leer basura de la pila y poner una etiqueta donde no toca.
      */
     memset(&dx, 0, sizeof dx);
+    /*
+     * CERO NO ES "NO SE SABE" - 06/12/2026. El memset deja hz y dt_x10 a
+     * cero, y cero es un dato bueno: "en 0 Hz" y "con 0,0 s de desfase".
+     * Solo FT8 los sabe, asi que arrancan sin saberse y los pone quien
+     * puede. Ver mapa_eti_dx_t.
+     */
+    dx.hz     = (uint16_t)MAPA_ETI_SIN_DATO;
+    dx.dt_x10 = (int16_t)MAPA_ETI_SIN_DATO;
 
     mapa_eti_empieza(caja, mio);
 
@@ -29256,6 +30926,17 @@ static void mapa_eti_llena(const mapa_caja_t *caja)
             if (!mapa_ind_de_linea(l, dx.call)) { continue; }
             dx.snr = campo_i16(l, 3U);
             dx.minuto = campo_hhmm(l, 1U);
+            /*
+             * Y LOS DOS QUE LA FICHA NO TENIA. Los campos son los mismos
+             * que pinta la lista -ver ui_digi_cols_ft8-, contados desde 1:
+             * 1 hora, 2 Hz, 3 dB, 4 DT, 5 mensaje, 6 km, 7 pais.
+             */
+            {
+                int16_t hz = campo_i16(l, 2U);
+
+                dx.hz = (hz < 0) ? (uint16_t)MAPA_ETI_SIN_DATO : (uint16_t)hz;
+            }
+            dx.dt_x10 = campo_dec1(l, 4U);
             (void)mapa_eti_pon(&dx);
         }
     } else if (wspr_modo_activo()) {
@@ -29445,19 +31126,20 @@ static uint8_t modo_panel_entero(void)
     return (uint8_t)(ft8_modo_activo() || hfdl_modo_activo()
                      || wspr_modo_activo() || ais_modo_activo()
                      || ale_modo_activo() || jtty_modo_activo()
-                     || stanag_modo_activo() || ident_modo_activo());
+                     || stanag_modo_activo() || ident_modo_activo()
+                     || bal_modo_activo());
 }
 
 static uint8_t modo_tiene_mapa(void)
 {
     return (uint8_t)(ft8_modo_activo() || hfdl_modo_activo()
                      || ais_modo_activo() || jtty_modo_activo()
-                     || wspr_modo_activo());
+                     || wspr_modo_activo() || bal_modo_activo());
 }
 
 static void panel_pinta(void)
 {
-    if (s_ft8_mapa && modo_tiene_mapa()) {
+    if (mapa_puesto() && modo_tiene_mapa()) {
         uint8_t k;
 
         /*
@@ -29652,6 +31334,28 @@ static void ft8_panel_draw(void)
      * primer renglon seria el ultimo, y los contadores del estado -que son
      * los que dicen si esto esta vivo- se quedarian clavados otra vez.
      */
+    /*
+     * LAS BALIZAS SE REPINTAN POR EL RELOJ, que es lo unico que se mueve
+     * aqui: no hay señal que esperar ni contador que suba. Con la ranura y
+     * los segundos que le quedan basta -cambian cada segundo- y asi la
+     * pantalla no se queda clavada entre baliza y baliza.
+     */
+    if (bal_modo_activo()) {
+        uint32_t utc = bal_utc_seg();
+        uint32_t t   = (uint32_t)baliza_ranura(utc) * 61U
+                     + (uint32_t)baliza_resto_seg(utc);
+
+        bal_btn_rotulo();
+        digi_sync();
+
+        if (s_ft8_todo || (t != s_ft8_total_visto)) {
+            s_ft8_todo = 0U;
+            s_ft8_total_visto = t;
+            panel_pinta();
+        }
+        return;
+    }
+
     if (ident_modo_activo()) {
         /*
          * Por el numero de renglones Y por el primero: con una señal
@@ -29827,6 +31531,81 @@ static void ft8_panel_draw(void)
 
 /* Pasa la rejilla al estado que entiende ui_digi.c. Una sola funcion para
  * que no haya dos sitios decidiendo que renglon va donde. */
+/*
+ * SINTONIZAR DONDE ESTE LA ELEGIDA, AHORA MISMO.
+ *
+ * Devuelve 1 si ha movido el dial. Si la baliza esta callada -que es lo
+ * normal: en cada instante hay cinco en el aire y trece que no- el dial
+ * NO se mueve. Llevarlo a cualquier sitio seria mentir sobre donde esta
+ * esa estacion, y ademas sacaria al usuario de la banda que estaba
+ * oyendo justo cuando la baliza esta a punto de volver.
+ *
+ * SE SINTONIZA 700 Hz POR DEBAJO. La baliza emite en la frecuencia
+ * clavada y esto entra en banda lateral alta, asi que poniendo el dial
+ * justo en ella el tono saldria en continua: inaudible y fuera del
+ * filtro. Setecientos hercios es el tono de CW de siempre y es donde el
+ * filtro estrecho tiene su centro.
+ */
+static uint8_t bal_sintoniza(void)
+{
+    uint32_t hz = baliza_frec_hz(s_bal_frec);
+
+    if (hz <= BAL_TONO_HZ) { return 0U; }
+    if (s_tune_hz == hz - BAL_TONO_HZ) { return 0U; }
+
+    /*
+     * SE SINTONIZA 700 Hz POR DEBAJO. La baliza emite en la frecuencia
+     * clavada y esto entra en banda lateral alta, asi que poniendo el
+     * dial justo en ella el tono saldria en continua: inaudible y fuera
+     * del filtro. Setecientos hercios es el tono de CW de siempre y es
+     * donde el filtro estrecho tiene su centro.
+     */
+    s_tune_hz = hz - BAL_TONO_HZ;
+    apply_lo_tune(s_tune_hz);
+
+    /*
+     * Y QUE SE VEA. apply_lo_tune() mueve el oscilador; la cabecera NO se
+     * repinta sola, asi que sin esta linea el dial cambiaba de verdad y en
+     * pantalla seguia el numero de antes. Es lo mismo que hace el callback
+     * de los presets de banda en cuanto toca s_tune_hz.
+     *
+     * mode_display_draw() y no freq_display_draw(): saltar de 14 a 18 MHz
+     * cambia tambien la chapa de la banda -20 m a 17 m-, y esa va en la
+     * cabecera entera.
+     */
+    mode_display_draw();
+    return 1U;
+}
+
+/*
+ * Y SEGUIRLA. Se mira UNA VEZ POR RANURA y no en cada vuelta: dentro de
+ * los diez segundos no cambia nada, y apply_lo_tune() reprograma el
+ * oscilador. Llamarlo doscientas veces por segundo para dejarlo donde ya
+ * estaba es ruido en el I2C del sintetizador, no una comprobacion.
+ */
+static void bal_sigue(void)
+{
+    uint8_t r, quien;
+
+    if (!bal_modo_activo() || !bal_hora_hay()) { return; }
+    r = baliza_ranura(bal_utc_seg());
+    if (r == s_bal_ranura) { return; }
+    s_bal_ranura = r;
+
+    /*
+     * EL DIAL NO SE MUEVE: sigues en tu banda. Lo que cambia cada diez
+     * segundos es QUIEN esta en ella, y eso es la ficha del boton y la
+     * marca del mapa.
+     *
+     * Se mira una vez por ranura y no en cada vuelta porque dentro de los
+     * diez segundos no cambia nada.
+     */
+    quien = baliza_en(s_bal_frec, bal_utc_seg());
+    if (quien == s_bal_sel) { return; }
+    s_bal_sel = quien;
+    bal_btn_rotulo();
+}
+
 static void digi_sync(void)
 {
     uint8_t r;
@@ -29961,6 +31740,180 @@ static void digi_sync(void)
      * borrar si, para cuando mueves el dial y lo que hay en pantalla es de
      * la señal de antes.
      */
+    /*
+     * LAS BALIZAS: AQUI NO SE DECODIFICA, SE MIRA EL RELOJ - 07/12/2026.
+     *
+     * Las dieciocho balizas del NCDXF se turnan en cinco frecuencias con
+     * ranuras de diez segundos y un ciclo de tres minutos pegado a UTC. O
+     * sea que QUIEN EMITE AHORA no se averigua de la señal: se calcula. Por
+     * eso este panel no tiene nada que esperar y se puede leer con la
+     * antena desconectada.
+     *
+     * Cinco renglones, uno por frecuencia, y en cada uno el indicativo y el
+     * pais de quien esta emitiendo en ella en este instante. El renglon de
+     * la frecuencia que estas escuchando va marcado.
+     *
+     * UN SOLO BOTON Y NO CINCO PESTAÑAS -pedido asi-: le vas dando y va
+     * rotando 14, 18, 21, 24, 28, y en cada toque SINTONIZA. Se sintoniza
+     * 700 Hz por debajo de la frecuencia de la baliza a proposito: en banda
+     * lateral alta eso deja el tono de la baliza justo en el centro del
+     * filtro de CW, que es donde se oye.
+     *
+     * Y SIN RELOJ EN HORA ESTO NO SIRVE, asi que lo dice en vez de enseñar
+     * un indicativo inventado: la chapa avisa y los renglones se quedan con
+     * la frecuencia sola.
+     */
+    if (bal_modo_activo()) {
+        uint32_t utc;
+        uint8_t  hay;
+        uint8_t  k;
+
+        /*
+         * SEGUIR A LA BALIZA ELEGIDA, ANTES DE LEER LA HORA PARA PINTAR.
+         *
+         * Aqui y no en el bucle principal porque este panel ya se repinta
+         * una vez por segundo -la chapa es una cuenta atras- y bal_sigue()
+         * se corta sola fuera de los cambios de ranura. O sea que seguir a
+         * la baliza no cuesta ni una vuelta de mas.
+         *
+         * El precio es que el salto de banda puede llegar hasta un segundo
+         * tarde, de los diez que dura la ranura. Medido asi y dicho asi:
+         * no es "instantaneo", es "dentro del primer segundo".
+         *
+         * Va ANTES de leer utc para que lo que se pinte sea ya lo de la
+         * ranura nueva y no lo de la vieja.
+         */
+        bal_sigue();
+        utc = bal_utc_seg();
+        hay = bal_hora_hay();
+
+        s_digi.y     = (int16_t)FT8_PANEL_Y;
+        s_digi.h     = (int16_t)FT8_PANEL_H;
+        s_digi.filas = (uint8_t)BALIZA_FRECS;
+        /*
+         * EL BOTON DE LA FRECUENCIA VA EN EL PRIMER HUECO, Y NO EN EL
+         * TERCERO - 10/12/2026, porque en el tercero NO SE VEIA.
+         *
+         * Estaba en btn3, que es donde HFDL pone el suyo de frecuencias.
+         * Pero el hueco de btn3 se mide desde donde acaba la barra:
+         *
+         *     btn3_x = BAR_X + bar_w(st) + hueco
+         *     btn3_w = BAR_X + BAR_W - btn3_x
+         *
+         * y este panel no tiene barra, asi que le puse barra_w = 0. Lo
+         * que bar_w() entiende por 0 NO es "no hay barra": es "la de
+         * siempre, 300 px". O sea que a btn3 le quedaba ancho negativo, y
+         * ui_digi.c tiene una regla -correcta- de que por debajo de 70 px
+         * un boton no se dibuja. No se dibujaba, y ui_digi_boton3_hit()
+         * devolvia cero, asi que el toque tampoco entraba: la rotacion de
+         * frecuencias estaba escrita entera y era inalcanzable.
+         *
+         * El primer hueco tiene geometria FIJA -UDG_BTN_X, UDG_BTN_W- y no
+         * depende de ninguna barra, que es justo lo que hace falta en un
+         * panel que no la tiene. Ademas queda a la izquierda del todo, sin
+         * dejar un agujero delante.
+         */
+        s_digi.btn   = s_bal_btn;
+        /*
+         * ANCHO: la ficha entera cabe aqui. ui_digi.c lo recorta solo si
+         * se fuera a comer lo siguiente de la fila, que con la barra a la
+         * derecha empieza en 458.
+         */
+        s_digi.btn_w = 442;
+        s_digi.btn2  = 0;
+        s_digi.btn3  = 0;
+        s_digi.btn4  = 0;
+        /* Y SIN quinto boton: aqui el mapa no se enciende, ya esta. Ver
+         * mapa_puesto(). */
+        s_digi.btn5  = 0;
+        s_digi.btn5_press = 0U;
+        /*
+         * LA BARRA, A LA DERECHA Y LATIENDO CON LA RANURA - pedido asi,
+         * como la de FT8.
+         *
+         * Es la misma barra y el mismo color -PAL_ACCENT, el ambar de la
+         * casa- y mide lo mismo que mide una ranura de baliza: diez
+         * segundos. Se llena de vacia a llena y vuelve a empezar, asi que
+         * de un vistazo se ve cuanto le queda a la que esta sonando.
+         *
+         * A LA DERECHA porque el primer boton se ha quedado con media
+         * fila. Es la segunda disposicion que ui_digi ya tenia.
+         *
+         * Y SU TEXTO ES LA HORA UTC, que es lo que de verdad hace falta
+         * aqui: sin reloj en hora todo lo demas de esta pantalla es
+         * mentira, y verlo escrito es la forma de saber que esta bien.
+         */
+        s_digi.barra_dcha = 1U;
+        s_digi.barra_on   = 1U;
+        s_digi.barra_w    = 0;
+        s_digi.cebra   = 0U;
+        s_digi.cols    = 0;
+        s_digi.ncols   = 0U;
+        /*
+         * SIN RENGLON DE TITULOS, como el de IDENT y por lo mismo: con
+         * tres columnas que son el numero, el indicativo y el pais, el
+         * titulo ocuparia un renglon de los cinco para decir lo que ya se
+         * ve. El manual cuenta las columnas.
+         */
+        s_digi.titulos = 0;
+
+        for (k = 0U; k < (uint8_t)BALIZA_FRECS; k++) {
+            char *b = s_bal_fila[k];
+            uint8_t j = 0U;
+
+            j = pega_num(b, j, (uint8_t)sizeof s_bal_fila[k],
+                         baliza_frec_hz(k) / 1000000UL);
+            j = pega_txt(b, j, (uint8_t)sizeof s_bal_fila[k], "\t");
+            if (hay) {
+                uint8_t i = baliza_en(k, utc);
+
+                j = pega_txt(b, j, (uint8_t)sizeof s_bal_fila[k], baliza_call(i));
+                j = pega_txt(b, j, (uint8_t)sizeof s_bal_fila[k], "\t");
+                j = pega_txt(b, j, (uint8_t)sizeof s_bal_fila[k], baliza_pais(i));
+            } else {
+                j = pega_txt(b, j, (uint8_t)sizeof s_bal_fila[k],
+                             tr("-\tpon el reloj en hora", "-\tset the clock first"));
+            }
+            (void)j;
+            s_digi.fila[k] = b;
+            /* Marcado el renglon de la banda que estas oyendo: es la
+             * que el boton tiene puesta. */
+            s_digi.fila_tinta[k] =
+                (k == s_bal_frec) ? UDG_T_LLAMA : UDG_T_NORMAL;
+        }
+        for (k = (uint8_t)BALIZA_FRECS; k < (uint8_t)UDG_ROWS_MAX; k++) {
+            s_digi.fila[k] = 0;
+        }
+
+        s_digi.chip = 0;
+        if (!hay) {
+            /* Sin reloj no hay ranura, asi que la barra no puede decir
+             * nada: se queda vacia y lo que se lee es por que. */
+            s_digi.barra_max = 1U;
+            s_digi.barra_v   = 0U;
+            s_digi.barra_txt = tr("pon el reloj en hora",
+                                  "set the clock first");
+        } else {
+            uint8_t j;
+
+            s_digi.barra_max = (uint16_t)BALIZA_RANURA_S;
+            s_digi.barra_v   = (uint16_t)((uint8_t)BALIZA_RANURA_S
+                                          - baliza_resto_seg(utc));
+            j = pega_num2(s_bal_chip, 0U, (uint8_t)sizeof s_bal_chip,
+                          (uint32_t)(utc / 3600UL));
+            j = pega_txt(s_bal_chip, j, (uint8_t)sizeof s_bal_chip, ":");
+            j = pega_num2(s_bal_chip, j, (uint8_t)sizeof s_bal_chip,
+                          (uint32_t)((utc / 60UL) % 60UL));
+            j = pega_txt(s_bal_chip, j, (uint8_t)sizeof s_bal_chip, ":");
+            j = pega_num2(s_bal_chip, j, (uint8_t)sizeof s_bal_chip,
+                          (uint32_t)(utc % 60UL));
+            (void)pega_txt(s_bal_chip, j, (uint8_t)sizeof s_bal_chip, " UTC");
+            s_digi.barra_txt = s_bal_chip;
+        }
+        s_digi.enganchado = 0U;
+        return;
+    }
+
     if (ident_modo_activo()) {
         uint8_t n = (uint8_t)(FT8_PANEL_FILAS - 1U);
         uint8_t k, hay = 0U;
@@ -30480,6 +32433,21 @@ static void digi_sync(void)
          */
         s_digi.cols    = ui_digi_cols_ft8;
         s_digi.ncols   = UI_DIGI_COLS_FT8_N;
+        /*
+         * LA BANDERA, EN LA COLUMNA DEL PAIS - 05/12/2026, pedido por el
+         * usuario. Contada desde 1: la septima columna es el pais. Es el
+         * UNICO modo que lo pone, y por eso ninguno de los demas tiene que
+         * acordarse de quitarlo (ver UDG_SIN_BANDERA).
+         *
+         * Y SE PREGUNTA CADA FOTOGRAMA si hay banderas, en vez de dejar la
+         * funcion puesta y que ella conteste que no: ui_digi.c reserva el
+         * hueco ANTES de pintar nada, asi que si se entera tarde deja un
+         * hueco vacio a la derecha de cada nombre. bandera_hay() es leer un
+         * byte.
+         */
+        s_digi.bandera   = bandera_hay() ? digi_bandera : 0;
+        s_digi.bandera_w = (int16_t)(BANDERA_ANCHO + 4);
+        s_digi.col_bandera = UI_DIGI_COLS_FT8_N;
         s_digi.titulos = tr("Hora\tHz\tdB\tDT\tMensaje\tkm\tPaís",
                             "Time\tHz\tdB\tDT\tMessage\tkm\tCountry");
 
@@ -30567,6 +32535,9 @@ static void digi_sync(void)
             for (k = 0U; k < hay; k++) {
                 const char *l = ft8_modo_linea(idx[k]);
                 s_digi.fila[k] = l;
+                /* La bandera del renglon. El pais va apuntado desde que el
+                 * mensaje se decodifico: ver ft8_modo_pais(). */
+                s_digi.fila_pais[k] = ft8_modo_pais(idx[k]);
                 /*
                  *
                  * Y tiene sentido mas alla de lo bonito: una CQ es la
@@ -30584,6 +32555,7 @@ static void digi_sync(void)
             for (k = hay; k < (uint8_t)UDG_ROWS_MAX; k++) {
                 s_digi.fila[k] = 0;
                 s_digi.fila_tinta[k] = UDG_T_NORMAL;
+                s_digi.fila_pais[k] = DXCC_SIN_PAIS;
             }
         }
 
@@ -32425,7 +34397,7 @@ static void capt_pinta(gfx2_surf_t *s, void *ctx)
              *    que reconstruye el ultimo spectrum_draw() con su tamaño.
              */
             ui_digi_pinta_en(s, &s_digi);
-            if (s_ft8_mapa && modo_tiene_mapa()) {
+            if (mapa_puesto() && modo_tiene_mapa()) {
                 gfx2_surf_t sub = gfx2_sub_y(s, FT8_MAPA_Y, FT8_MAPA_H);
                 if (sub.h > 0) { ft8_mapa_pinta(&sub, 0); }
             } else if (!modo_panel_entero()) {
@@ -35638,7 +37610,10 @@ static void cw_tono_mover(float delta_hz)
      * donde estaba y el pitido se saldria del filtro justo al colocarlo. */
     demod_am_set_cw_filter_hz(ahora);
 
-    if (cw_get_enabled() && ahora != antes) {
+    /* Y el dial detras del tono tambien sin decodificador: lo que se esta
+     * colocando es el pitido dentro del paso banda, que es lo mismo en las
+     * dos posiciones. */
+    if (cw_get_mode() && ahora != antes) {
         demod_mode_t modo = demod_am_get_mode();
         int32_t      paso = (int32_t)(ahora - antes + ((ahora > antes) ? 0.5f : -0.5f));
         int64_t      f    = (int64_t)s_tune_hz
@@ -36242,8 +38217,9 @@ static void tune_encoder_poll(void)
      * del volumen vale igual para todos los demas, y es la TERCERA vez que
      * este mismo fallo se paga parcheando un destino suelto.
      */
-    if (mando_mapa_gira((uint8_t)(s_ft8_mapa != 0U),
-                        (uint8_t)(modo_tiene_mapa() ? 1U : 0U),
+    if (mando_mapa_gira((uint8_t)(mapa_puesto() != 0U),
+                        (uint8_t)((modo_tiene_mapa() && mapa_con_zoom())
+                                  ? 1U : 0U),
                         (uint8_t)(long_press ? 1U : 0U),
                         (int32_t)detents,
                         (int)s_encoder_target,
@@ -36566,7 +38542,7 @@ static void tune_encoder_poll(void)
          * caminos: el detalle abierto, el mando enganchado a la celda, y
          * cualquiera que venga despues.
          */
-        if (demod_am_get_mode() == DEMOD_MODE_WFM && !cw_get_enabled()) { return; }
+        if (demod_am_get_mode() == DEMOD_MODE_WFM && !cw_get_mode()) { return; }
         /* Como en la escala, el boton NO cambia el paso de sintonia: aqui
          * hace falta para cambiar de corte, que es lo que se toca. */
         if (press) {
@@ -36574,7 +38550,7 @@ static void tune_encoder_poll(void)
             settings_value_redraw();
         }
 
-        if (detents != 0 && cw_get_enabled()) {
+        if (detents != 0 && cw_get_mode()) {
             /*
              * En CW el que suena es el paso banda de CW, no los dos
              * cortes, asi que el mando mueve SU ancho - 100 a 800 Hz a
@@ -37392,7 +39368,7 @@ static void spec_tap_tune_to_x(uint16_t x)
     int64_t step_hz = (int64_t)k_tune_steps[s_tune_step_idx];
 
     if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
-        panel_center_hz = s_lo_pedido_hz ? s_lo_pedido_hz : s_lo_hz;
+        panel_center_hz = lo_panel_hz();
     }
 
     /* Pixel DENTRO de la traza, no de la pantalla. */
@@ -37407,7 +39383,7 @@ static void spec_tap_tune_to_x(uint16_t x)
         snap_modo_t sm = SNAP_PICO;
         /* En CW el tono es un pico, asi que se busca como tal aunque el modo
          * de fondo sea banda lateral. */
-        if (!cw_get_enabled()) {
+        if (!cw_get_mode()) {
             if (modo == DEMOD_MODE_USB) { sm = SNAP_USB; }
             else if (modo == DEMOD_MODE_LSB) { sm = SNAP_LSB; }
         }
@@ -37428,7 +39404,7 @@ static void spec_tap_tune_to_x(uint16_t x)
              * (int64_t)full_span_hz / (int64_t)s_fft_bins;
     f = (int64_t)panel_center_hz + off_hz;
 
-    if (enganchado && cw_get_enabled()) {
+    if (enganchado && cw_get_mode()) {
         /* Que el tono salga al pitch elegido en vez de a cero batido, que es
          * inaudible. De que lado lo dice cw_signo_vfo(), que es el mismo que
          * usa cw_tono_mover() - ver su comentario. */
@@ -38015,7 +39991,7 @@ static void demo_touch_poll(void)
         {
             uint8_t en_mapa = (uint8_t)(!s_borrar_tap && !s_fmt_tap && !s_frec_tap
                 && !s_salto_tap && !s_modo_tap && !s_mapabtn_tap
-                && !s_touch_owner_is_menu && !s_menu_open && s_ft8_mapa
+                && !s_touch_owner_is_menu && !s_menu_open && mapa_puesto()
                 && modo_tiene_mapa()   /* la lista, en un solo sitio */
                 && x < (uint16_t)MAIN_W
                 && y >= (uint16_t)FT8_MAPA_Y
@@ -38028,7 +40004,7 @@ static void demo_touch_poll(void)
              */
             uint8_t en_lista = (uint8_t)(!s_borrar_tap && !s_fmt_tap && !s_frec_tap
                 && !s_salto_tap && !s_modo_tap && !s_mapabtn_tap
-                && !s_touch_owner_is_menu && !s_menu_open && !s_ft8_mapa
+                && !s_touch_owner_is_menu && !s_menu_open && !mapa_puesto()
                 && ft8_modo_activo() && digi_panel_active()
                 && x < (uint16_t)MAIN_W
                 && y >= (uint16_t)FT8_MAPA_Y
@@ -38047,8 +40023,11 @@ static void demo_touch_poll(void)
                  * dibuja: una copia de esa geometria aqui es como se
                  * consigue que el boton se pinte en un sitio y responda en
                  * otro. */
-                s_zoom_tap = mapa_zoom_hit(mapa_caja(), (int16_t)x, (int16_t)y);
-                if (!s_zoom_tap) {
+                s_zoom_tap = mapa_con_zoom()
+                    ? mapa_zoom_hit(mapa_caja(), (int16_t)x, (int16_t)y) : 0U;
+                /* Sin zoom tampoco hay arrastre: el mundo entero ya se ve,
+                 * y arrastrarlo solo serviria para sacar balizas fuera. */
+                if (!s_zoom_tap && mapa_con_zoom()) {
                     s_mapa_tap = 1U;                 /* arrastrar o elegir */
                     mapa_gesto_empieza(&s_mapa_gesto, (int16_t)x, (int16_t)y);
                 }
@@ -38778,7 +40757,35 @@ static void demo_touch_poll(void)
     if (s_borrar_tap && !pressed) {
         s_digi.btn_press = 0U;
         ui_digi_draw_boton(&s_digi);
-        if (hfdl_modo_activo()) {
+        /*
+         * EN BALIZAS ESTE BOTON NO BORRA NADA: ES LA FRECUENCIA.
+         * 07/12/2026, y movido aqui desde btn3 el 10/12/2026 porque en
+         * btn3 no se dibujaba ni se podia tocar. El porque esta donde se
+         * rellena el panel.
+         *
+         * Le vas dando y rota entre LAS DIECIOCHO BALIZAS, y en cada
+         * toque pone la frecuencia donde esa baliza este emitiendo. Lo
+         * que haga falta para que siga correspondiendo -cada diez
+         * segundos cambia de banda- lo hace bal_sigue().
+         *
+         * El detalle de por que se sintoniza 700 Hz por debajo, y por que
+         * una baliza callada NO mueve el dial, esta en bal_sintoniza().
+         *
+         * Va EL PRIMERO de la cadena porque en este modo no hay lista que
+         * borrar: los modos de abajo ni se preguntan.
+         */
+        if (bal_modo_activo()) {
+            s_bal_frec = (uint8_t)((s_bal_frec + 1U) % BALIZA_FRECS);
+            if (bal_hora_hay()) {
+                s_bal_sel = baliza_en(s_bal_frec, bal_utc_seg());
+            }
+            (void)bal_sintoniza();
+            bal_btn_rotulo();
+            /* El panel entero y no solo el boton: cambia el renglon
+             * marcado, y si el mapa esta puesto cambia la baliza
+             * resaltada. */
+            ft8_panel_reinicia();
+        } else if (hfdl_modo_activo()) {
             /* Igual que en FT8: vacia la lista y el contador de rafagas. La
              * rafaga que se este recibiendo sigue su camino y saldra cuando
              * acabe - borrar la lista no para el receptor. */
@@ -39818,6 +41825,54 @@ static void franja_arriba_tick(void)
 }
 
 __attribute__((noinline))
+/*
+ * CUANDO SE PUEDE PEDIR EL ESPECTRO FINO, Y CUANDO NO.
+ *
+ * Tres condiciones, y las tres por un motivo distinto:
+ *
+ *   1. que este pedido en los ajustes;
+ *   2. que el bloque de audio sea el pequeno. Con el grande -FM ancha,
+ *      192 kHz- la transformada YA es de 512 y no hay nada que juntar;
+ *      y ademas ahi el DMA usa el buffer entero y no queda cola libre
+ *      donde armar el par (ver sdr_rx.c);
+ *   3. que no haya zoom. Con zoom la ventana ya es estrecha y los
+ *      hercios por bin ya son pocos: lo grueso es justo el 1x, que es
+ *      donde se mira la banda entera. Y el camino del zoom va por su
+ *      propio diezmador, que acumula hasta s_fft_bins muestras: meterle
+ *      512 solo haria que tardase el doble en llenar cada cuadro.
+ */
+/*
+ * LA VENTANA QUE SE PINTA, EN DIRECTO Y FUERA DE EL.
+ *
+ * Con señal real el espectro es simetrico: la mitad de los bins es la copia
+ * espejo de la otra y enseñarla seria enseñar la misma emisora dos veces, a
+ * un lado y a otro del cero. Asi que en directo se pinta SOLO la mitad util,
+ * y con zoom un trozo de ella centrado en el dial.
+ *
+ * Fuera del directo estas tres devuelven lo de siempre -desde el bin 0 y
+ * todos los bins-, asi que quien las llama no tiene que preguntar nada. La
+ * aritmetica entera vive en vlf.h y la mide sim/vlf_vista.c.
+ */
+static uint32_t spec_vista_primero(void)
+{
+    return s_vlf ? vlf_vista_primero(s_fft_bins, 1UL << (uint8_t)s_spec_zoom,
+                                     s_tune_hz)
+                 : 0UL;
+}
+
+static uint32_t spec_vista_cuantos(void)
+{
+    return s_vlf ? vlf_vista_cuantos(s_fft_bins, 1UL << (uint8_t)s_spec_zoom)
+                 : s_fft_bins;
+}
+
+static uint8_t espectro_fino_vale(uint32_t nblk)
+{
+    return (uint8_t)(s_rbw_fina
+                     && (nblk == (uint32_t)SDR_RX_BLOCK_SAMPLES)
+                     && (s_spec_zoom == SPEC_ZOOM_1X));
+}
+
 static void sdr_spectrum_waterfall_tick(void)
 {
     /* Igual que la franja de arriba: mientras la captura tiene algo encima,
@@ -39935,6 +41990,22 @@ static void sdr_spectrum_waterfall_tick(void)
      */
     {
         uint32_t nblk = sdr_rx_get_block_samples();
+        /*
+         * EN DIRECTO LA VENTANA NO ES UNA OPCION, ES EL CAMINO: es la que
+         * lleva el canal real del convertidor (sdr_rx_par_real()). El
+         * bloque crudo de sdr_rx_poll_block_iq() trae la I/Q sin tocar, que
+         * ahi es media señal y una Q muda.
+         */
+        uint8_t  fino = (uint8_t)(s_vlf || espectro_fino_vale(nblk));
+
+        /*
+         * EL PAR SOLO SE RECOGE SI SE VA A USAR. Encenderlo y apagarlo
+         * aqui -y no al tocar el ajuste- es lo que hace que la regla viva
+         * en un solo sitio: cambiar de zoom, de tasa o a FM ancha lo apaga
+         * solo, sin que haya que acordarse en cada uno de esos caminos.
+         */
+        if (sdr_rx_par_puesto() != fino) { sdr_rx_par(fino); }
+        if (fino) { nblk = 2U * (uint32_t)SDR_RX_BLOCK_SAMPLES; }
 
         if (nblk != s_fft_bins) {
             fft_tam_iq(nblk);
@@ -39948,9 +42019,26 @@ static void sdr_spectrum_waterfall_tick(void)
                 s_zoom_acc_count = 0U;
                 s_db_traza_lista = 0U;
                 s_db_frame_listo = 0U;
+                /*
+                 * Y LA SUMA DE LA CASCADA TAMBIEN - 07/12/2026.
+                 *
+                 * Aqui habia cinco ceros y faltaba este sexto. El camino
+                 * lento de la cascada acumula en s_wf_sum[] y divide por
+                 * s_wf_frames: si la suma estaba a medias cuando cambia el
+                 * numero de bins, se le suman cuadros de 512 encima de una
+                 * suma de 256 y se divide por un contador que mezcla los
+                 * dos. Sale un renglon de cascada que no esta en el aire.
+                 *
+                 * No se desborda nada -s_wf_sum mide FFT_BINS_IQ, que son
+                 * 512- y por eso no lo cazo ningun banco: es pintura. Pero
+                 * se ve, y se ve justo al tocar "1x" -> "1x fino", que es
+                 * lo que se acaba de meter.
+                 */
+                s_wf_frames      = 0U;
             }
         }
-        if (sdr_rx_poll_block_iq(s_rx_i, s_rx_q, s_fft_bins) == 0U) {
+        if ((fino ? sdr_rx_poll_par_iq(s_rx_i, s_rx_q)
+                  : sdr_rx_poll_block_iq(s_rx_i, s_rx_q, s_fft_bins)) == 0U) {
             return;
         }
     }
@@ -40635,7 +42723,30 @@ static void sdr_spectrum_waterfall_tick(void)
                 uint32_t span = spec_zoom_full_span_hz();
                 int16_t lo_px, hi_px;
 
-                fil_cortes(&f_lo, &f_hi);
+                /*
+                 * Y EN CW LA BANDA ES LA DEL FILTRO DE CW - 07/12/2026.
+                 *
+                 * fil_cortes() da los cortes generales de audio, que en CW
+                 * no son lo que se oye: lo que se oye es el tono con el
+                 * ancho de CW alrededor, que puede ser de 50 Hz. Pintando
+                 * los cortes generales, la banda sombreada salia varios
+                 * kilohercios mas ancha que el filtro que de verdad esta
+                 * puesto, y entonces no sirve para lo unico que sirve una
+                 * banda sombreada: ver si la señal esta dentro.
+                 *
+                 * Va con cw_get_mode() y no con cw_get_enabled() porque
+                 * esto es el FILTRO, y el filtro esta puesto en los dos
+                 * modos de CW, con decodificador y sin el.
+                 */
+                if (cw_get_mode()) {
+                    float tono  = demod_am_get_cw_filter_hz();
+                    float mitad = demod_am_get_cw_bw_hz() * 0.5f;
+
+                    f_lo = (uint16_t)((tono > mitad) ? (tono - mitad) : 0.0f);
+                    f_hi = (uint16_t)(tono + mitad);
+                } else {
+                    fil_cortes(&f_lo, &f_hi);
+                }
 
                 /* *** 01/09/2026: rate-aware via spec_zoom_full_span_
                  * hz() *** - see that function's own comment for the
@@ -40740,7 +42851,8 @@ static void sdr_spectrum_waterfall_tick(void)
                     spectrum_encima(bd_rotulos_banda);
                 }
             }
-            spectrum_draw(s_db_traza, (uint16_t)s_fft_bins,
+            spectrum_draw(s_db_traza + spec_vista_primero(),
+                          (uint16_t)spec_vista_cuantos(),
                           SPC_TRACE_X, SPC_TRACE_Y,
                           SPC_TRACE_W, SPC_TRACE_H,
                           s_db_min, s_db_max,
@@ -40779,6 +42891,10 @@ static void sdr_spectrum_waterfall_tick(void)
         uint16_t b;
 
         uint16_t nbins = (uint16_t)s_fft_bins;
+        /* La ventana que se pinta. Fuera del directo son 0 y todos, o sea
+         * lo de siempre; en directo, la mitad util. Ver spec_vista_*(). */
+        uint32_t wf_pri = spec_vista_primero();
+        uint32_t wf_n   = spec_vista_cuantos();
 
         /* Las dos lineas por frame solo salen si de verdad hay dos medidas
          * distintas que bajar: el frame llego a guardar su foto de media
@@ -40827,7 +42943,7 @@ static void sdr_spectrum_waterfall_tick(void)
             /* Primera mitad del frame -o el frame entero, si no hay dos
              * medidas que repartir. */
             for (x = 0; x < WATERFALL_WIDTH; x++) {
-                uint32_t bin = ((uint32_t)x * nbins) / WATERFALL_WIDTH;
+                uint32_t bin = wf_pri + ((uint32_t)x * wf_n) / WATERFALL_WIDTH;
                 line[x] = spectrum_colormap_idx(parte ? (s_wf_mitad[bin] * inv_a)
                                                       : s_db_frame[bin],
                                                 s_db_min, esc);
@@ -40838,7 +42954,7 @@ static void sdr_spectrum_waterfall_tick(void)
              * reparto no hay "despues": se empuja otra vez el mismo. */
             if (parte) {
                 for (x = 0; x < WATERFALL_WIDTH; x++) {
-                    uint32_t bin = ((uint32_t)x * nbins) / WATERFALL_WIDTH;
+                    uint32_t bin = wf_pri + ((uint32_t)x * wf_n) / WATERFALL_WIDTH;
                     line[x] = spectrum_colormap_idx(
                                   (s_db_sum[bin] - s_wf_mitad[bin]) * inv_b,
                                   s_db_min, esc);
@@ -40867,7 +42983,7 @@ static void sdr_spectrum_waterfall_tick(void)
                 float esc = spectrum_colormap_escala(s_db_min, s_db_max);
 
                 for (x = 0; x < WATERFALL_WIDTH; x++) {
-                    uint32_t bin = ((uint32_t)x * nbins) / WATERFALL_WIDTH;
+                    uint32_t bin = wf_pri + ((uint32_t)x * wf_n) / WATERFALL_WIDTH;
                     line[x] = spectrum_colormap_idx(s_wf_sum[bin] * inv,
                                                     s_db_min, esc);
                 }

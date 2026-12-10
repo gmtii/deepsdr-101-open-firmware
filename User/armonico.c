@@ -242,3 +242,30 @@ uint8_t arm_busca(uint32_t lo_hz, uint32_t span_hz, uint32_t tope_rf_hz,
     }
     return puestos;
 }
+
+/* ====================================================================== */
+/* Recibir POR el armonico. Ver el bloque de armonico.h para el porque.   */
+
+uint8_t arm_rx_n(uint32_t freq_hz)
+{
+    return (freq_hz > (uint32_t)ARM_RX_FUND_MAX_HZ) ? 3U : 1U;
+}
+
+uint32_t arm_rx_lo(uint32_t freq_hz, uint32_t off_hz)
+{
+    uint32_t base;
+
+    if (freq_hz <= off_hz) { return 0UL; }
+    base = freq_hz - off_hz;
+    /*
+     * LA DECISION ES SOBRE `base` Y NO SOBRE `freq_hz` - 10/12/2026.
+     *
+     * Quien tiene que cruzar los 180 MHz es el MEZCLADOR, que se pone en
+     * `base`, y no el dial, que esta un desplazamiento de intermedia por
+     * encima. Preguntandolo por el dial, los 24 kHz justo por encima de
+     * 180,000 se subian al armonico para mezclar por debajo de 180, o sea
+     * pagaban 9,5 dB por una frecuencia a la que el oscilador llega de
+     * frente. El porque entero esta en arm_centro_hz(), en main.c.
+     */
+    return (arm_rx_n(base) == 3U) ? (base / 3UL) : base;
+}

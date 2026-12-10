@@ -146,6 +146,23 @@ int32_t rtc_hw_get_cumulative_shift_ms(void);
  * anotada no hay un "hace cuanto" que tenga sentido, y lo que devuelve
  * el otro no es un tiempo transcurrido.
  */
+/*
+ * LA DERIVA DEL CRISTAL, METIDA EN EL PROPIO PERIFERICO - 18/11/2026.
+ *
+ * El RTC sabe corregirse solo: quita o añade pulsos en una ventana de 32
+ * segundos, 0,95 ppm por paso y hasta +/-480. Con eso el reloj deja de
+ * irse sin que nadie tenga que tocar nada nunca mas.
+ *
+ * Quien MIDE la deriva es rtc_deriva.c, que no toca registros y por eso
+ * tiene banco. Esto solo la escribe. ppm_x100 positivo = el reloj
+ * adelanta y hay que frenarlo.
+ *
+ * Devuelve false si la cifra no cabe en el periferico, y entonces NO
+ * toca el registro: una calibracion a medio poner descalibra mas que no
+ * calibrar.
+ */
+bool rtc_hw_deriva_pon(int32_t ppm_x100);
+
 bool rtc_hw_has_ever_synced(void);
 uint32_t rtc_hw_get_seconds_since_sync(void);
 

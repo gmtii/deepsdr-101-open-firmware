@@ -101,6 +101,16 @@ static const peor_t k_peores[] = {
     { "BD en espectro", "Sin base", "No database" },
     { "Muestreo", "96 kHz", "96 kHz" },
     { "Filtro FM", "96 kHz", "96 kHz" },
+    /* El banco de filtros de entrada: "Auto" y los cuatro tramos, con el
+     * mismo texto en los dos idiomas porque son numeros. El peor es el
+     * cuarto, que es el unico con tres cifras a los dos lados del guion.
+     *
+     * Aqui falto fila desde que el ajuste se añadio, y este banco lo dijo
+     * en cuanto se le pregunto. Ademas llego a enseñar un "~" al final -el
+     * lado de la banda lateral del armonico, de cuando otra version de
+     * este firmware la daba la vuelta por programa-, que ya no existe: la
+     * vuelta se la lleva el oscilador y no hay nada que elegir. */
+    { "Filtro RF", "4: 121-180", "4: 121-180" },
     { "Reposo", "tocar", "tap" },
     { "Calibrar táctil", "tocar", "tap" },
     { "Calibrar PPM", "tocar", "tap" },

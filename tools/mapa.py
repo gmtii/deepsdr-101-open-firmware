@@ -20,6 +20,19 @@ import sys
 
 ESPERADO_APP  = 0x08008000
 ESPERADO_BOOT = 0x08000000
+#
+# EL CUARTO VTOR QUE TIENE SENTIDO - 09/12/2026, con los modulos en RAM.
+#
+# Hasta hoy los tres valores validos estaban todos en la flash, porque todo
+# lo que podia ejecutarse vivia en la flash. User/modulo.c monta un programa
+# entero en la SRAM y salta a el, y para eso su tabla de vectores tiene que
+# estar en 0x20000000: no hay otra manera.
+#
+# No afloja el guardian. Sigue siendo una lista cerrada de cuatro numeros, y
+# sigue cazando lo que nacio para cazar -un VTOR a una direccion de flash que
+# ya no es la de la aplicacion-, que es el que enlaza, graba y cuelga.
+#
+ESPERADO_MODULO = 0x20000000
 BOOT_LEN      = 32 * 1024       # sectores 0 y 1
 FIN_FLASH     = 0x08080000
 
@@ -98,13 +111,14 @@ def vtor_sueltos():
 
         0x08000000     el cargador: su tabla esta en la base
         0x08008000     la aplicacion (= CARGA_APP_BASE)
+        0x20000000     un modulo en RAM (= MODULO_BASE), ver User/modulo.c
         0              el salto a la ROM de fabrica (modo DFU)
 
     Cualquier otro es un fallo, lo haya escrito quien lo haya escrito.
     """
     import os
 
-    buenos = {ESPERADO_APP, ESPERADO_BOOT, 0}
+    buenos = {ESPERADO_APP, ESPERADO_BOOT, ESPERADO_MODULO, 0}
     malos = []
     cuantos = 0
 
@@ -129,6 +143,10 @@ def vtor_sueltos():
                 # CARGA_APP_BASE y los literales hex o decimales
                 if crudo.startswith('CARGA_APP_BASE'):
                     continue
+                # Lo mismo para la base de un modulo en RAM: el nombre es la
+                # unica definicion del numero y vive en User/modulo.h.
+                if crudo.startswith('MODULO_BASE'):
+                    continue
                 v = None
                 mm = re.fullmatch(r'0[xX]([0-9A-Fa-f]+)[uU]?[lL]*', crudo)
                 if mm:
@@ -141,8 +159,8 @@ def vtor_sueltos():
 
     if malos:
         print('mapa: hay SCB->VTOR con un valor que no cuadra con este mapa.')
-        print('      Los unicos que valen son CARGA_APP_BASE, 0x%08X y 0:'
-              % ESPERADO_BOOT)
+        print('      Los unicos que valen son CARGA_APP_BASE, MODULO_BASE,'
+              ' 0x%08X y 0:' % ESPERADO_BOOT)
         print('\n'.join(malos))
         print('      Un VTOR mal puesto NO da error al compilar ni al grabar:')
         print('      la radio se cuelga en la primera interrupcion, en negro.')

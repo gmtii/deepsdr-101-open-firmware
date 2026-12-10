@@ -170,6 +170,42 @@ SECTIONS
   ASSERT(SIZEOF(.cabecera) == 16,
          "La cabecera de imagen tiene que medir 16 bytes justos")
 
+  /*
+   * LA TABLA PARA LOS MODULOS EN RAM - _app_base + 0x210, o sea 0x08008210.
+   *
+   * El contenido, el formato y la regla de "solo se añade por el final"
+   * estan en User/modulo.h. Lo que decide ESTE fichero es la DIRECCION, y
+   * el motivo de que este clavada aqui es el mismo que puso la cabecera de
+   * imagen en +0x200:
+   *
+   * un modulo en RAM se compila por separado y no enlaza contra este
+   * binario, asi que lo unico que puede hacer es leer una direccion fija.
+   * En toda la imagen solo hay dos cosas en direccion fija -el vector de
+   * interrupciones, atado por debajo de 0x200 por el ASSERT de arriba, y
+   * los 16 bytes de cabecera en +0x200-, de forma que +0x210 es el primer
+   * hueco que queda detras de ellas y antes de que empiece el .text, que se
+   * mueve en cada compilacion.
+   *
+   * Y por estar DENTRO de la imagen, la avala el mismo CRC32 de la cabecera
+   * que avala el resto: una tabla en un sector aparte seria un dato que no
+   * comprueba nadie.
+   *
+   * KEEP() NO ES DECORACION: este firmware no lee su propia tabla, asi que
+   * sin KEEP el --gc-sections del enlazado la tira en silencio y el modulo
+   * se encuentra ahi lo que haya caido en su sitio. El primer ASSERT de
+   * abajo es la red por si alguien quita el KEEP.
+   */
+  .tabla_mod _app_base + 0x210 :
+  {
+    KEEP(*(.tabla_mod))
+    . = ALIGN(4);
+  } >FLASH
+
+  ASSERT(SIZEOF(.tabla_mod) >= 16,
+         "La tabla de modulos no esta en el binario: mira el KEEP de .tabla_mod")
+  ASSERT(SIZEOF(.tabla_mod) <= 0x100,
+         "La tabla de modulos ha crecido mas alla de lo previsto")
+
   .text :
   {
     . = ALIGN(4);
@@ -318,6 +354,40 @@ SECTIONS
     *(.noinit*)
     . = ALIGN(4);
   } >RAM
+
+  /*
+   * LOS 32 BYTES QUE CRUZAN EL REINICIO PARA PEDIR UN MODULO - 0x2002FFE0.
+   *
+   * Ver User/modulo.c. En corto: pedir un modulo es dejar una palabra aqui
+   * y reiniciar; el arranque siguiente la lee, la borra y carga.
+   *
+   * POR QUE NO VA EN .noinit, QUE AHI ARRIBA YA SOBREVIVE AL REINICIO.
+   * Porque .noinit cae pegado detras del .bss, o sea DENTRO de los primeros
+   * kilobytes de SRAM, y un modulo cargado es dueño de toda esa memoria y
+   * escribe donde le parece. Una marca que el modulo puede pisar es una
+   * marca que el arranque siguiente lee sin saber quien la escribio. Aqui,
+   * al final del todo, queda fuera del alcance de un modulo que respete su
+   * propio mapa.
+   *
+   * POR QUE 0x2002FFE0 Y NO EL FINAL DE LA REGION. Porque es el final de los
+   * 192 kB que tienen TODAS las variantes de esta radio, y asi la direccion
+   * es la MISMA en el 450 y en el 470: un modulo tiene una sola regla que
+   * respetar -no tocar de 0x2002FFE0 en adelante- y sirve para las dos.
+   *
+   * LO QUE CUESTA, Y SE DICE AQUI PARA QUE NO SORPRENDA: en el 470, que
+   * tiene 448 kB, esto pone un techo a 0x2002FFE0 para el .bss y el .noinit
+   * aunque por encima quede un cuarto de mega libre. Hoy sobran ahi 888
+   * bytes y los dos binarios reparten la RAM igual, asi que no estorba; el
+   * dia que estorbe, lo dice el ASSERT de abajo y hay que decidir -y no
+   * adivinar- si se parte la direccion en dos por variante.
+   */
+  .modulo_marca 0x2002FFE0 (NOLOAD) :
+  {
+    KEEP(*(.modulo_marca))
+  } >RAM
+
+  ASSERT(ADDR(.noinit) + SIZEOF(.noinit) <= 0x2002FFE0,
+         "La RAM estatica ha llegado hasta la marca de los modulos en 0x2002FFE0")
 
   ._user_heap_stack :
   {

@@ -742,6 +742,83 @@ uint8_t spi_flash_recorta_cadena(const char name8[8], const char ext3[3],
 uint8_t spi_flash_fichero_cabecera_pon(const char name8[8], const char ext3[3],
                                        const uint8_t *datos, uint32_t len);
 
+/*
+ * --- LOS .BIN DE UNA CARPETA "Mod" DEL DISCO ---------------------------
+ *
+ * Todo lo demas de este fichero mira SOLO el directorio raiz. Un modulo
+ * que se copie desde el PC conviene que viva en su propia carpeta y no
+ * suelto entre las fotos y los ajustes, asi que hace falta saber bajar un
+ * nivel: buscar en la raiz una ENTRADA DE CARPETA que se llame "MOD",
+ * recorrer su cadena de clusters leyendo entradas de 32 bytes, y quedarse
+ * con los ficheros de extension BIN.
+ *
+ * Lo que se salta, y por que cada uno:
+ *
+ *   - primer byte 0x00: fin del directorio, se deja de mirar;
+ *   - primer byte 0xE5 (o 0xFF): entrada borrada, el nombre que queda
+ *     detras es el del fichero que hubo y no el de ninguno que haya;
+ *   - atributo 0x0F: TROZO DE NOMBRE LARGO. Es el que mas facil se cuela,
+ *     porque no es una entrada de fichero sino texto UTF-16 metido en los
+ *     huecos de una entrada; listarlo saca basura a la pantalla;
+ *   - atributo 0x08: etiqueta de volumen;
+ *   - atributo 0x10: carpetas, y ahi entran "." y ".." , que ademas se
+ *     miran por el nombre;
+ *   - y cualquier extension que no sea BIN.
+ *
+ * El nombre se devuelve CRUDO: los once bytes 8.3 tal como estan en el
+ * disco, rellenos de espacios, mas un cero al final para poder pintarlos
+ * de una pieza. Sin punto, porque el punto no esta en el disco.
+ *
+ * Y se devuelve el primer cluster, que es lo unico que hace falta despues
+ * para leer el fichero: spi_flash_mod_lee() no vuelve a buscar por nombre,
+ * entre otras cosas porque un nombre repetido en la raiz y en la carpeta
+ * llevaria al fichero equivocado.
+ */
+
+/*
+ * CUANTOS SE LISTAN COMO MUCHO.
+ *
+ * Ocho. No es un limite del formato -una carpeta puede tener miles- sino
+ * de para que sirve esto: la lista se pinta en pantalla y de una pantalla
+ * no salen mas renglones de los que se pueden tocar con el dedo. Ademas
+ * acota lo que cuesta: ocho entradas son 160 bytes en quien llame, que los
+ * pone EL de su propia pila, y aqui no hay ni un byte estatico.
+ *
+ * Pasarse no desborda: spi_flash_mod_lista() para de contar al llegar al
+ * tope que le den y devuelve cuantas ha metido.
+ */
+#define SPI_MOD_TOPE  8U
+
+typedef struct {
+    char     nombre[12];   /* los 11 bytes del 8.3, crudos, y un cero */
+    uint32_t tam;          /* tamaño en bytes, de la entrada */
+    uint16_t cluster;      /* primer cluster: para spi_flash_mod_lee() */
+} spi_mod_t;
+
+/*
+ * Mete en `lista` hasta `tope` ficheros .BIN de la carpeta Mod y devuelve
+ * cuantos ha metido.
+ *
+ * `hay_carpeta`, si se pasa, distingue las dos formas de devolver cero:
+ * 1 = la carpeta esta y no tiene .BIN dentro; 0 = no hay carpeta Mod (o el
+ * volumen no se puede leer). Sin eso no se puede decir en pantalla lo que
+ * pasa sin inventarselo.
+ */
+uint8_t spi_flash_mod_lista(spi_mod_t *lista, uint8_t tope,
+                            uint8_t *hay_carpeta);
+
+/*
+ * Lee a `buf` como mucho `buf_max` bytes del fichero que empieza en el
+ * cluster `primero` y mide `tam`. Devuelve cuantos bytes ha dejado.
+ *
+ * Es lo mismo que hace spi_flash_read_file_by_name() una vez encontrada la
+ * entrada, pero sin buscarla: el cluster y el tamaño salen de
+ * spi_flash_mod_lista(). Una cadena rota o circular se corta sola; lo que
+ * se haya leido hasta ahi es lo que se devuelve.
+ */
+uint32_t spi_flash_mod_lee(uint16_t primero, uint32_t tam,
+                           uint8_t *buf, uint32_t buf_max);
+
 #endif /* SPI_FLASH_H */
 
 /*

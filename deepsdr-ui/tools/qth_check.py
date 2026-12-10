@@ -70,6 +70,26 @@ PERMITIDAS = {
     'PD90',     # "50"/"90" dos digitos: forma de localizador por casualidad.
 }
 
+# ---------------------------------------------------------------------
+# LAS TABLAS DE ESTACIONES FIJAS - 07/12/2026.
+#
+# Lo que este banco protege es que el localizador DE LA RADIO -el que
+# decide donde cae el aspa y desde donde se miden las distancias- venga
+# siempre de CONFIG.CSV y no este escrito en el codigo. Dos veces se colo
+# ahi el de otro sitio y las dos veces nadie se entero.
+#
+# El localizador de una estacion AJENA no es eso. Las dieciocho balizas
+# del NCDXF/IARU estan donde estan, no las elige el usuario y no cambian
+# con los ajustes: son un dato publicado, igual que el prefijo de un pais
+# en dxcc.c. Si tuvieran que salir de CONFIG.CSV, el usuario tendria que
+# teclear dieciocho localizadores para ver una pantalla.
+#
+# Asi que se admiten, pero CONTADOS: el fichero tiene que llevar
+# exactamente los que dice su tabla. Admitirlos sin contar dejaria la
+# puerta abierta a que el QTH del usuario acabara ahi dentro de rondon,
+# que es justo el fallo que este banco existe para cazar.
+TABLAS = {'baliza.c': 18}
+
 def sin_comentarios(src):
     src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
     return re.sub(r'//[^\n]*', '', src)
@@ -80,14 +100,31 @@ def main(raiz):
     print("EL LOCALIZADOR: UNO SOLO EN EL CODIGO, Y LOS AJUSTES MANDAN\n")
 
     sospechosos = []
+    en_tablas = {}
     for n in sorted(os.listdir(user)):
         if not n.endswith(('.c', '.h')):
             continue
         src = sin_comentarios(open(os.path.join(user, n), encoding='utf-8',
                                    errors='replace').read())
         for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', src):
-            if LOC.match(lit) and lit not in PERMITIDAS:
+            if not LOC.match(lit) or lit in PERMITIDAS:
+                continue
+            if n in TABLAS:
+                en_tablas.setdefault(n, []).append(lit)
+            else:
                 sospechosos.append((n, lit))
+
+    # Las tablas de estaciones fijas: tantos localizadores como filas dice
+    # que tiene, ni uno mas. Y sin repetidos, que seria una fila copiada.
+    for n, cuantos in sorted(TABLAS.items()):
+        vistos = en_tablas.get(n, [])
+        ok = len(vistos) == cuantos and len(set(vistos)) == cuantos
+        print('    %-56s %s'
+              % ('%s lleva sus %d localizadores de estacion fija' % (n, cuantos),
+                 'bien' if ok else '*** MAL: %d, %d distintos ***'
+                                   % (len(vistos), len(set(vistos)))))
+        if not ok:
+            fallos += 1
 
     if sospechosos:
         for n, lit in sospechosos:

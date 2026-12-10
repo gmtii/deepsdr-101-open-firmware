@@ -240,4 +240,57 @@ uint32_t lo_gen_gd32_pedido_hz(void);
 
 void lo_gen_gd32_stop(void);
 
+/*
+ * ======================================================================
+ * EL OSCILADOR PARADO A PROPOSITO: MUESTREO DIRECTO - 07/12/2026.
+ * ======================================================================
+ *
+ * Todo lo de arriba existe para generar una cuadratura por debajo de 300
+ * kHz. Esto hace lo contrario: PARA el temporizador y deja PA6 y PA7
+ * QUIETAS, cada una en el nivel que digan los dos bits de `estado` -bit 0
+ * manda PA6, bit 1 manda PA7-. Sin conmutacion no hay mezcla, y la antena
+ * llega al convertidor en banda base. La sintonia pasa a hacerse entera en
+ * el procesador. La regla de cuando toca esta en User/vlf.h.
+ *
+ * *** ANTES DE LLAMAR A ESTO HAY QUE HABER APAGADO EL MS5351. ***
+ *
+ * No es una recomendacion. PA6/PA7 van a las mismas mallas fisicas que
+ * CLK0/CLK1 del MS5351, a traves de dos resistencias de 100 ohmios -es lo
+ * que hace posible todo este modulo, y esta contado en la cabecera de
+ * arriba-. Poner aqui una salida fija con el MS5351 todavia excitando esas
+ * lineas deja dos excitadores sobre el mismo nodo: el nivel que le llega al
+ * mezclador no es ninguno de los dos y desde el firmware no hay forma de
+ * notarlo. La secuencia correcta es la que ya usa apply_lo_tune() en main.c
+ * al cruzar a este generador:
+ *
+ *     if (!ms5351_lo_disable()) { no seguir; }
+ *     lo_gen_gd32_directo(estado);
+ *
+ * Y si ms5351_lo_disable() devuelve cero -el I2C no ha contestado- NO se
+ * sigue, por lo mismo que alli: mas vale quedarse como se estaba que
+ * pinchar una salida encima de otra.
+ *
+ * PARA VOLVER: lo_gen_gd32_set_freq() ya deshace esto solo -desde el
+ * 07/12/2026 rehace la configuracion entera de las patillas cuando no venia
+ * de estar corriendo-, y lo_gen_gd32_stop() las devuelve a la alta
+ * impedancia de siempre para que mande el MS5351.
+ *
+ * *** LAS CUATRO COMBINACIONES ESTAN ABIERTAS PORQUE NO SE SABE CUAL ES
+ * LA BUENA. *** Cual de los cuatro niveles deja pasar la antena depende del
+ * cableado de los interruptores del mezclador y de en que sentido conducen
+ * sin reloj; eso no se lee en ningun sitio, se prueba con una antena. Si
+ * ninguna de las cuatro da señal, lo que esto habra demostrado es que el
+ * camino analogico de esta placa no deja pasar VLF con los interruptores
+ * quietos, que es una respuesta valida y tambien hay que poder obtenerla.
+ *
+ * Con el generador en directo, lo_gen_gd32_real_hz() y
+ * lo_gen_gd32_pedido_hz() devuelven cero, igual que con el generador
+ * parado: no hay ninguna frecuencia que enseñar.
+ */
+void lo_gen_gd32_directo(uint8_t estado);
+
+/* 1 si el generador esta en el modo de arriba. Para la fila de Informacion
+ * y para que main.c no tenga que llevar su propia copia del estado. */
+uint8_t lo_gen_gd32_directo_puesto(void);
+
 #endif

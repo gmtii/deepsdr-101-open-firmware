@@ -297,6 +297,10 @@ typedef enum {
  * repartir el audio- y la pantalla de la hora. */
 uint8_t hora_es_rwm(hora_emisora_t e);
 
+/* I y Q ya promediados por bloque, tal cual los deja demod_am.c. Reparte
+ * entre el camino de fase -ALS162, RBU- y el de RWM. Ver su comentario. */
+void dcf77_feed_iq(float i, float q);
+
 /*
  * Cuantas entran en el BARRIDO automatico. Todas menos el RDS: el barrido
  * compara el contraste de la marca de segundo entre emisoras horarias, y el

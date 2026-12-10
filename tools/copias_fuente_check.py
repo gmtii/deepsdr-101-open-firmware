@@ -4,9 +4,10 @@ LAS DOS COPIAS DE LA INTERFAZ, QUE TIENEN QUE SER LA MISMA.
 
 POR QUE EXISTE - 24/10/2026
 ---------------------------
-*** Avisado por el usuario, con una foto: "sobrecarga deberia de salir
-centrado". Lo centre en User/ui_top.c, rehice el banco de la franja de
-arriba para mirar como quedaba... y salia exactamente igual que antes. ***
+*** Avisado por el usuario, con una foto: el rotulo de sobrecarga tenia
+que salir centrado y no lo estaba. Lo centre en User/ui_top.c, rehice el
+banco de la franja de arriba para mirar como quedaba... y salia
+exactamente igual que antes. ***
 
 Y no era el arreglo: era que el banco NO COMPILA ese fichero.
 

@@ -764,6 +764,9 @@ static uint16_t s_ring_tail;
 
 /* --- ajustes ------------------------------------------------------- */
 static float   s_pitch_hz = 700.0f;     /* tono ajustado: por donde se busca */
+/* 0 = apagado, 1 = filtro + decodificador, 2 = filtro a secas.
+ * Ver el bloque de cw_set_enabled() en cw.h: aqui se guarda la posicion
+ * entera y son los dos lectores los que la reparten. */
 static uint8_t s_enabled;
 static float   s_wpm_hint = 20.0f;
 static uint8_t s_autotune = 1U;
@@ -1753,7 +1756,11 @@ void cw_process(const float *audio, uint32_t n)
 
 uint8_t cw_get_char(char *out)
 {
-    if (s_ring_tail == s_ring_head) {
+    /* Sin decodificador no sale ni una letra, ni siquiera las que
+     * quedaran en el anillo de la sesion anterior: quien lo vacia
+     * -cw_poll()- corre en cada vuelta sin mirar el modo, asi que la
+     * puerta tiene que estar aqui. */
+    if (s_enabled != 1U || s_ring_tail == s_ring_head) {
         return 0U;
     }
     *out = s_ring[s_ring_tail];
@@ -1763,13 +1770,19 @@ uint8_t cw_get_char(char *out)
 
 void cw_set_enabled(uint8_t on)
 {
-    if (on && !s_enabled) {
+    /* El reinicio es del DECODIFICADOR, asi que se hace al entrar en el 1
+     * y no al entrar en el 2: pasar de "filtro a secas" a "filtro mas
+     * decodificador" tambien tiene que empezar de cero, porque mientras
+     * estaba en el 2 nadie le ha dado una sola muestra y lo que guarda es
+     * de la vez anterior. */
+    if (on == 1U && s_enabled != 1U) {
         cw_reset_state();   /* entrar en CW empieza de cero, no continua */
     }
-    s_enabled = (uint8_t)(on ? 1U : 0U);
+    s_enabled = (on <= 2U) ? on : 0U;
 }
 
-uint8_t cw_get_enabled(void) { return s_enabled; }
+uint8_t cw_get_enabled(void) { return (uint8_t)(s_enabled == 1U); }
+uint8_t cw_get_mode(void) { return s_enabled; }
 
 void cw_set_pitch_hz(float hz)
 {

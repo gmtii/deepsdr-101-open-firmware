@@ -1721,9 +1721,18 @@ void mapa_marca(gfx2_surf_t *s, const mapa_caja_t *c,
 
 #define MZ_MARGEN 8
 
+/*
+ * ARRIBA, NO ABAJO - 05/12/2026, por el usuario.
+ *
+ * Estaban en la esquina de abajo a la izquierda, que es donde el mapa
+ * tiene MAS cosas: la ficha del elegido ocupa esa franja entera y los
+ * mandos la obligaban a empezar 96 px mas a la derecha. Arriba el mapa
+ * esta vacio -lo de arriba es el borde del panel- y la ficha recupera el
+ * ancho entero, que es lo que ha permitido que crezca.
+ */
 static int16_t mz_y(const mapa_caja_t *c)
 {
-    return (int16_t)(c->y + c->h - MZ_MARGEN - MAPA_MZ_LADO);
+    return (int16_t)(c->y + MZ_MARGEN);
 }
 /*
  * EL MENOS A LA IZQUIERDA Y EL MAS A LA DERECHA - 30/09/2026, por el usuario.
@@ -1731,6 +1740,11 @@ static int16_t mz_y(const mapa_caja_t *c)
  * Estaba al reves. Es el orden de todo lo demas de esta radio -ver los dos
  * botones grandes de ui_det.c, y los de la pantalla de QTH- y el de
  * cualquier escala: lo que resta a la izquierda, lo que suma a la derecha.
+ *
+ * SIGUE VALIENDO DESPUES DE MUDARSE A LA DERECHA (05/12/2026): la pareja
+ * se cuenta desde el borde derecho, pero el mas sigue siendo el de mas a
+ * la derecha de los dos. Mudarlos de esquina no es motivo para cambiar el
+ * orden de dos botones que el usuario ya pidio una vez.
  *
  * Esta funcion la usan LAS DOS: mz_uno() para dibujar y mapa_zoom_hit()
  * para el toque. Por eso el cambio va aqui y en un solo sitio: con las
@@ -1740,8 +1754,8 @@ static int16_t mz_y(const mapa_caja_t *c)
  */
 static int16_t mz_x(const mapa_caja_t *c, uint8_t mas)
 {
-    return (int16_t)(c->x + MZ_MARGEN
-                     + (mas ? (MAPA_MZ_LADO + MZ_MARGEN) : 0));
+    return (int16_t)(c->x + c->w - MZ_MARGEN - MAPA_MZ_LADO
+                     - (mas ? 0 : (MAPA_MZ_LADO + MZ_MARGEN)));
 }
 
 static void mz_uno(gfx2_surf_t *s, const mapa_caja_t *c, uint8_t mas, uint8_t vale)

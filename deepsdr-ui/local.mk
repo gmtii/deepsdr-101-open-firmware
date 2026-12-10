@@ -277,14 +277,90 @@ comprueba: logen
 # hace pasar al ms5351.c de verdad por un I2C de mentira y deshace la cuenta
 # de los registros. Es el hermano de logen, que mira el tramo de por debajo
 # de 300 kHz.
-out/lo5351: sim/lo5351.c $(FIRMWARE)/User/ms5351.c $(FIRMWARE)/User/ms5351.h
+out/lo5351: sim/lo5351.c $(FIRMWARE)/User/ms5351.c $(FIRMWARE)/User/ms5351.h \
+            $(FIRMWARE)/User/armonico.c $(FIRMWARE)/User/armonico.h
 	@mkdir -p out
-	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ sim/lo5351.c $(FIRMWARE)/User/ms5351.c $(LDLIBS)
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ sim/lo5351.c \
+	    $(FIRMWARE)/User/ms5351.c $(FIRMWARE)/User/armonico.c $(LDLIBS)
 
 .PHONY: lo5351
 lo5351: out/lo5351 ; ./out/lo5351
 
 comprueba: lo5351
+
+# ---------------------------------------------------------------------
+# EL MUESTREO DIRECTO DE VLF, DE 10 A 43 kHz - 07/12/2026.
+#
+# Tres bancos, porque son tres cosas distintas y la que mas importa no es
+# la que parece:
+#
+#   vlfregla    la REGLA: cuando se para el oscilador y se digitaliza la
+#               antena tal cual. Barre el dial entero -de 10 Hz a 480 MHz-
+#               por las tres tasas y con WFM y sin el. Lo que de verdad
+#               protege no es VLF: es que POR ENCIMA de 43 kHz las tres
+#               funciones sean la identidad o el cero, o sea que el camino
+#               normal de la radio no se mueva ni un hercio.
+#   vlfvista    la VISTA: con señal real medio espectro es espejo y no se
+#               enseña. Mide que el bin que se toca en pantalla lleva el
+#               hercio que dice el dial, en 1x, con zoom y en los bordes,
+#               dando la vuelta completa bin -> columna -> bin.
+#   vlfventana  la MAQUINA de la ventana de 512 muestras seguidas, que
+#               desde hoy vive en sdr_rx.h -sdr_rx_par_paso()- en vez de
+#               dentro del manejador del DMA, justo para poder medirla.
+#               Pares buenos, pares rotos, cambio de tamaño de bloque, y
+#               que NUNCA se entrega una ventana a medias.
+#
+# Ninguno de los tres dice si la radio OYE algo en 20 kHz. Eso depende de
+# como conduzca el mezclador con las patillas quietas y solo se sabe con
+# una antena puesta.
+#
+# EL SUELO DE main.c TIENE QUE SER EL DEL DIRECTO - 08/12/2026.
+#
+# Hasta la V6.88 main.c escribia su propio numero -TUNE_MIN_HZ 30000UL- y
+# lo que habia que vigilar era que no se separase del VLF_SUELO_HZ de
+# vlf.h. Desde que el dial baja a 10 kHz, main.c ya NO escribe un numero:
+# pone `#define TUNE_MIN_HZ VLF_MIN_HZ`, o sea que la copia desaparecio y
+# con ella el riesgo de que se separasen.
+#
+# Lo que se vigila ahora es otra cosa y sigue haciendo falta: que main.c
+# siga apoyandose en vlf.h y no haya vuelto a escribir un numero suyo. El
+# sed saca lo que haya detras de TUNE_MIN_HZ; si es un numero, llega aqui
+# y el banco compara contra VLF_MIN_HZ y canta si no cuadra. Si es el
+# nombre, llega vacio, y eso es lo correcto: es el caso bueno.
+VLF_TUNE_MIN := $(shell sed -n 's/^#define TUNE_MIN_HZ \([0-9]\+\)UL.*/\1/p' \
+                        $(FIRMWARE)/User/main.c | head -n 1)
+VLF_TUNE_MIN_NOMBRE := $(shell sed -n 's/^#define TUNE_MIN_HZ \(VLF_MIN_HZ\).*/\1/p' \
+                        $(FIRMWARE)/User/main.c | head -n 1)
+
+out/vlfregla: sim/vlf_regla.c $(FIRMWARE)/User/vlf.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User \
+	    -DTUNE_MIN_DE_MAIN=$(if $(VLF_TUNE_MIN),$(VLF_TUNE_MIN),0)UL \
+	    -DTUNE_MIN_ES_NOMBRE=$(if $(VLF_TUNE_MIN_NOMBRE),1,0) \
+	    -o $@ sim/vlf_regla.c $(LDLIBS)
+
+.PHONY: vlfregla
+vlfregla: out/vlfregla ; ./out/vlfregla
+
+comprueba: vlfregla
+
+out/vlfvista: sim/vlf_vista.c $(FIRMWARE)/User/vlf.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ sim/vlf_vista.c $(LDLIBS)
+
+.PHONY: vlfvista
+vlfvista: out/vlfvista ; ./out/vlfvista
+
+comprueba: vlfvista
+
+out/vlfventana: sim/vlf_ventana.c $(FIRMWARE)/User/sdr_rx.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ sim/vlf_ventana.c $(LDLIBS)
+
+.PHONY: vlfventana
+vlfventana: out/vlfventana ; ./out/vlfventana
+
+comprueba: vlfventana
 
 # ---------------------------------------------------------------------
 # BASURA POR LA PUERTA DEL AIRE. Ver la cabecera de sim/aire_basura.c.
@@ -1136,6 +1212,37 @@ out/splashfuente: sim/splash_fuente_test.c $(FIRMWARE)/User/splash_fuente.c \
 	$(CC) -O2 -Wall -I hostinc -I sim -I gfx2 -I $(FIRMWARE)/User -I vendor \
 	      -o $@ $(filter %.c,$^) $(LDLIBS)
 
+#
+# LAS BANDERAS, QUE ENTRAN POR LA MISMA PUERTA QUE LA FUENTE - 05/12/2026.
+#
+# Se arman las dos variantes a proposito: un BD.BIN CON la seccion y otro
+# SIN ella. El segundo es el caso que de verdad hay que garantizar, porque
+# es el que tiene hoy todo el mundo: un fichero de los de siempre no puede
+# romper nada, solo dejar la columna como estaba.
+#
+out/BANDERA.BIN: $(FIRMWARE)/tools/bandera_pack.py $(FIRMWARE)/User/dxcc.c
+	@mkdir -p out
+	@python3 $(FIRMWARE)/tools/bandera_pack.py out/BANDERA.BIN >/dev/null
+
+out/BD_ban.bin: out/BANDERA.BIN $(FIRMWARE)/tools/datos_pack.py
+	@python3 $(FIRMWARE)/tools/datos_pack.py out/BD_ban.bin out/BANDERA.BIN >/dev/null
+
+out/BD_sin.bin: out/SPLF.BIN $(FIRMWARE)/tools/datos_pack.py
+	@python3 $(FIRMWARE)/tools/datos_pack.py out/BD_sin.bin out/SPLF.BIN >/dev/null
+
+out/banderas: sim/banderas.c $(FIRMWARE)/User/bandera.c \
+              $(FIRMWARE)/User/zona_alta.c $(FIRMWARE)/User/dxcc.c \
+              $(FIRMWARE)/User/bandera.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I gfx2 -I $(FIRMWARE)/User -o $@ $(filter %.c,$^) \
+	      gfx2/gfx2.c sim/lcd_sim.c $(LDLIBS)
+
+.PHONY: banderas
+banderas: out/banderas out/BD_ban.bin out/BANDERA.BIN out/BD_sin.bin
+	./out/banderas out/BD_ban.bin out/BANDERA.BIN out/BD_sin.bin
+
+comprueba: banderas
+
 .PHONY: splashfuente
 splashfuente: out/splashfuente out/BD_fuente.bin
 	./out/splashfuente out/BD_fuente.bin
@@ -1590,7 +1697,17 @@ out/rwm: sim/rwm.c $(FIRMWARE)/User/hora_rwm.c
 .PHONY: rwm
 rwm: out/rwm ; ./out/rwm
 
+# Y el de antes de detectar: de donde sale la envolvente, que es lo que
+# decide cuanto ruido entra en la decision. Ver su cabecera.
+out/rwmiq: sim/rwm_iq.c $(FIRMWARE)/User/hora_rwm.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ $^ $(LDLIBS)
+
+.PHONY: rwmiq
+rwmiq: out/rwmiq ; ./out/rwmiq
+
 comprueba: rwm
+comprueba: rwmiq
 
 # EL ORDEN DE "APLICAR" EN LA PANTALLA DE LA HORA - 13/11/2026.
 # Avisado por un probador: en RDS la hora se ensena con segundos pero al
@@ -1602,6 +1719,33 @@ comprueba: rwm
 horaaplica: ; python3 $(FIRMWARE)/tools/hora_aplica_check.py $(FIRMWARE)/User/main.c
 
 comprueba: horaaplica
+
+# QUE NINGUNA RAMA DE LA PANTALLA DE LA HORA SE QUEDE SIN PINTAR - 15/11/2026.
+# La de RWM rellenaba la pantalla y no la dibujaba, asi que con esa emisora
+# puesta no se repintaba nunca y se quedaba con los renglones del RDS. Ver la
+# cabecera del guion.
+.PHONY: horapinta
+horapinta: ; python3 $(FIRMWARE)/tools/hora_pinta_check.py $(FIRMWARE)/User/main.c
+comprueba: horapinta
+
+# QUE UNA IMAGEN DE UN IDIOMA NO ENSENE EL OTRO - 16/11/2026.
+# Con un binario por idioma, IDIOMA_ES e IDIOMA_EN valen los dos 0, asi que
+# un `idioma() == IDIOMA_EN` escrito a mano es siempre cierto. Ver la
+# cabecera del guion.
+.PHONY: idiomachk
+idiomachk: ; python3 $(FIRMWARE)/tools/idioma_check.py $(FIRMWARE)
+comprueba: idiomachk
+
+# LA DERIVA DEL CRISTAL DEL RELOJ - 18/11/2026.
+# Pedido por el usuario que propuso RWM: dos puestas en hora separadas dan
+# la deriva y a partir de ahi el reloj se corrige solo. Ver su cabecera.
+out/rtcderiva: sim/rtcderiva.c $(FIRMWARE)/User/rtc_deriva.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ $^ $(LDLIBS)
+
+.PHONY: rtcderiva
+rtcderiva: out/rtcderiva ; ./out/rtcderiva
+comprueba: rtcderiva
 
 # HASTA DONDE AGUANTA EL SINCRONISMO, Y QUE SE ROMPE PRIMERO - 13/11/2026.
 # Avisado por un usuario: "el umbral de captura de sincronismo en SSTV es
@@ -2438,7 +2582,8 @@ comprueba: ft8panel
 # 30/09/2026: dxcc.c llama a idioma() para elegir el nombre del pais, asi
 # que el banco enlaza tambien User/idioma.c del firmware - el de verdad, no
 # un sustituto: si un dia tr() cambiara de criterio, el banco lo veria.
-out/dxcc: sim/dxcc_test.c sim/lcd_sim.c gfx2/gfx2.c gfx2/ui_digi.c gfx2/fonts_data.c $(FIRMWARE)/User/dxcc.c
+out/dxcc: sim/dxcc_test.c sim/lcd_sim.c gfx2/gfx2.c gfx2/ui_digi.c gfx2/fonts_data.c \
+          $(FIRMWARE)/User/dxcc.c
 	@mkdir -p out
 	$(CC) -O2 -Wall -I hostinc -I sim -I gfx2 -I $(FIRMWARE)/User -o $@ $(FUENTES) $(LDLIBS)
 
@@ -2762,6 +2907,25 @@ g3ruh: out/g3ruh ; ./out/g3ruh
 
 comprueba: g3ruh
 
+#
+# QUE EL RUIDO NO SE ENSENE COMO SI FUERA TRAFICO - 24/11/2026.
+#
+# La comprobacion de AX.25 son dieciseis bits y el ruido abre seis tramas
+# candidatas por segundo: media trama falsa por hora en pantalla, con su
+# hora delante. Esto fija el filtro de direcciones que lo corta, y fija
+# sobre todo lo contrario -que una trama de verdad sigue entrando-, que
+# es por donde se rompe un filtro escrito con prisa.
+#
+out/axfalsas: sim/ax25_falsas.c $(FIRMWARE)/User/ax25.c $(FIRMWARE)/User/nco.c \
+              $(FIRMWARE)/User/nco_tabla.c $(FIRMWARE)/User/ax25.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -o $@ $(filter %.c,$^) $(LDLIBS)
+
+.PHONY: axfalsas
+axfalsas: out/axfalsas ; ./out/axfalsas
+
+comprueba: axfalsas
+
 .PHONY: wspr
 wspr: out/wsprtest ; ./out/wsprtest
 
@@ -2993,9 +3157,27 @@ comprueba: varicode
 # que la pone a mano sabe por que.
 LISTAS_DIR := $(if $(wildcard datos/eibi.txt),datos,$(FIRMWARE)/tools/datos)
 
+#
+# EL 2 ERA DEL VERANO - 30/11/2026.
+#
+# Ese numero es `horas_utc`: cuanto hay que restarle al reloj de la radio
+# para tener UTC. Las temporadas de radiodifusion coinciden exactamente
+# con el horario de verano europeo, asi que para un fichero armado en
+# Espana la A pide 2 y la B pide 1 -ver tools/datos/LEEME.md-.
+#
+# Se quedo en 2 cuando las listas pasaron a B26, y nada lo comprobaba: un
+# numero que hay que cambiar a mano dos veces al ano y que, puesto mal,
+# hace que la radio enseñe la emisora de hace una hora. Lo feo es que el
+# resultado PARECE bueno.
+#
+# Esto solo arma el EMISORAS.BIN del banco, no el que va en BD.BIN -ese
+# lo arma el flujo del LEEME-, pero la trampa es la misma. Desde hoy
+# emisoras_pack.py escribe la temporada en el mismo renglon que este
+# numero, asi que la proxima contradiccion se ve en la salida del make.
+#
 out/EMISORAS.BIN: tools/emisoras_pack.py $(LISTAS_DIR)/eibi.txt $(LISTAS_DIR)/aoki.txt
 	@mkdir -p out
-	python3 tools/emisoras_pack.py $(LISTAS_DIR)/eibi.txt $(LISTAS_DIR)/aoki.txt $@ 2
+	python3 tools/emisoras_pack.py $(LISTAS_DIR)/eibi.txt $(LISTAS_DIR)/aoki.txt $@ 1
 
 # hora_comun.c entra desde el 10/10/2026: emisoras_utc() ya no resta "las
 # horas de España" del byte 40, resta hora_huso(). Ver hora_comun.h.
@@ -3059,6 +3241,43 @@ mapa: out/mapapant ; ./out/mapapant
 comprueba: mapa
 
 # ---------------------------------------------------------------------
+# LA PANTALLA DE BALIZAS NCDXF (10/12/2026)
+#
+# Dos cosas que se vieron en la radio y ningun banco: que el boton
+# de la frecuencia no se dibujaba -estaba en btn3, que sin barra se queda
+# con ancho cero- y que el modo no tenia mapa. Ver la cabecera del .c.
+#
+# Saca out/baliza_panel.ppm y out/baliza_mapa.ppm para MIRARLOS, y mide
+# lo que mirando no se ve: que todo boton con rotulo responde al toque, y
+# que las dieciocho balizas caen repartidas por el mundo.
+out/balizapant: sim/baliza_pant.c sim/lcd_sim.c gfx2/gfx2.c gfx2/fonts_data.c \
+                $(FIRMWARE)/User/ui_digi.c $(FIRMWARE)/User/baliza.c \
+                $(FIRMWARE)/User/mapa.c $(FIRMWARE)/User/mapa_datos.c \
+                $(FIRMWARE)/User/mapa_bin.c
+	@mkdir -p out
+	$(CC) -O2 -Wall -I hostinc -I sim -I gfx2 -I $(FIRMWARE)/User -o $@ $^ $(LDLIBS)
+
+.PHONY: balizapant
+balizapant: out/balizapant ; ./out/balizapant
+
+comprueba: balizapant
+
+# ---------------------------------------------------------------------
+# EL CIRILICO DE LA IMAGEN RUSA (10/12/2026)
+#
+# Se compila con las mismas banderas que la imagen rusa de la radio.
+# Ver la cabecera del .c.
+out/rutexto: sim/ru_texto.c sim/lcd_sim.c gfx2/gfx2.c gfx2/fonts_data.c
+	@mkdir -p out
+	$(CC) -O2 -Wall -DIDIOMA_RU_GLIFOS -DRU_FONT_PROFILE=3 \
+	      -I hostinc -I sim -I gfx2 -I $(FIRMWARE)/User -o $@ $^ $(LDLIBS)
+
+.PHONY: rutexto
+rutexto: out/rutexto ; ./out/rutexto
+
+comprueba: rutexto
+
+# ---------------------------------------------------------------------
 # LOS INDICATIVOS DEL MAPA, EL RAYO Y LA FICHA (12/10/2026)
 #
 # Pedido por el usuario.
@@ -3069,9 +3288,49 @@ comprueba: mapa
 # miran cuentas, que es lo que no se puede mirar en una pantalla.
 # dxcc.c entra desde el 13/10/2026: la ficha pone el pais, y el banco
 # recorre la tabla ENTERA para medir que el nombre mas largo cabe.
+# bandera.c y zona_alta.c entran desde el 05/12/2026: la ficha pinta la
+# bandera grande del elegido. Sin BD.BIN cargado, bandera_hay() dice que no
+# y el banco mide la ficha SIN bandera, que es el caso de una radio recien
+# salida de fabrica.
+# ---------------------------------------------------------------------
+# RECIBIR POR EL TERCER ARMONICO (06/12/2026)
+#
+# Las cuentas del oscilador y la regla del giro de la I/Q. La fisica que
+# lo sostiene la mide qsdarm, que es otro banco y es anterior.
+out/armrx: sim/arm_rx.c $(FIRMWARE)/User/armonico.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I $(FIRMWARE)/User -o $@ $^ $(LDLIBS)
+
+.PHONY: armrx
+armrx: out/armrx ; ./out/armrx
+
+comprueba: armrx
+
+# ---------------------------------------------------------------------
+# LAS DOS PANTALLAS QUE CAMBIARON, DIBUJADAS CON BANDERAS DE VERDAD
+# (05/12/2026)
+#
+# Las otras pruebas de banderas miran numeros: que el fichero cargue, que
+# la bandera sea byte a byte la del generador, que el nombre mas largo
+# quepa. Esta MIRA PIXELES, y por eso necesita un BD.BIN de verdad.
+out/ft8vista: sim/ft8_vista.c sim/lcd_sim.c gfx2/gfx2.c gfx2/fonts_data.c \
+              gfx2/ui_digi.c \
+              $(FIRMWARE)/User/mapa.c $(FIRMWARE)/User/mapa_datos.c \
+              $(FIRMWARE)/User/mapa_bin.c $(FIRMWARE)/User/mapa_eti.c \
+              $(FIRMWARE)/User/bandera.c $(FIRMWARE)/User/zona_alta.c \
+              $(FIRMWARE)/User/dxcc.c
+	@mkdir -p out
+	$(CC) -O2 -Wall -I hostinc -I sim -I gfx2 -I $(FIRMWARE)/User -o $@ $^ $(LDLIBS)
+
+.PHONY: ft8vista
+ft8vista: out/ft8vista out/BD_ban.bin ; ./out/ft8vista out/BD_ban.bin
+
+comprueba: ft8vista
+
 out/mapaeti: sim/mapa_eti.c sim/lcd_sim.c gfx2/gfx2.c gfx2/fonts_data.c \
              $(FIRMWARE)/User/mapa.c $(FIRMWARE)/User/mapa_datos.c \
              $(FIRMWARE)/User/mapa_bin.c $(FIRMWARE)/User/mapa_eti.c \
+             $(FIRMWARE)/User/bandera.c $(FIRMWARE)/User/zona_alta.c \
              $(FIRMWARE)/User/dxcc.c
 	@mkdir -p out
 	$(CC) -O2 -Wall -I hostinc -I sim -I gfx2 -I $(FIRMWARE)/User -o $@ $^ $(LDLIBS)
@@ -4628,6 +4887,32 @@ out/geolectura: sim/geo_lectura.c sim/w25q_sim.c sim/gd32_pines.c $(FIRMWARE)/Us
 geolectura: out/fat12_vacio.img out/fat12_pc.img out/fat12_1fat.img out/fat16.img out/geolectura ; ./out/geolectura
 comprueba: geolectura
 
+# LOS .BIN DE LA CARPETA "Mod" - 09/12/2026.
+#
+# Hasta ahora spi_flash.c solo sabia leer el DIRECTORIO RAIZ, y un modulo
+# que se copia desde el PC conviene que vaya en su propia carpeta. Una
+# carpeta de FAT12 vive en el area de datos y esta encadenada por la FAT
+# como un fichero cualquiera, o sea que listarla es recorrer una cadena de
+# clusters - justo donde se cuelga un bucle mal acotado y donde se cuela a
+# la pantalla lo que no es un fichero (los trozos de NOMBRE LARGO, que
+# llevan texto UTF-16 en los huecos de una entrada de 32 bytes).
+#
+# El volumen de partida sale de mkfs.fat, y las entradas, las cadenas y los
+# datos los escribe el banco a mano en la memoria del chip simulado: ni
+# mkfs ni mcopy saben dejar una cadena circular ni un nombre largo
+# huerfano, que es la mitad de lo que hay que probar. Debajo hay un W25Q16
+# simulado A NIVEL DE PIN, asi que el spi_flash.c que corre aqui es el del
+# firmware sin una linea cambiada. Ver sim/mod_lista.c.
+out/modlista: sim/mod_lista.c sim/w25q_sim.c sim/gd32_pines.c $(FIRMWARE)/User/spi_flash.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I$(FIRMWARE)/User -Ihostinc -Isim -o $@ \
+	      sim/mod_lista.c sim/w25q_sim.c sim/gd32_pines.c \
+	      $(FIRMWARE)/User/spi_flash.c $(LDLIBS)
+
+.PHONY: modlista
+modlista: out/fat12_vacio.img out/modlista ; ./out/modlista out/fat12_vacio.img
+comprueba: modlista
+
 # QUE EL PIE DE LA REJILLA NO SE SALGA DE SU HUECO - 06/10/2026.
 #
 # La fila de audio enseñaba "0 0 1 75-255/10": el numero acababa en
@@ -6082,7 +6367,8 @@ out/m4_disco.elf: m4/m4_disco.c m4/start.c m4/panel.c $(M4DEPS)
 	  $(FIRMWARE)/User/banco.c $(FIRMWARE)/User/icao24_db.c \
 	  $(FIRMWARE)/User/dxcc.c $(FIRMWARE)/User/mapa.c \
 	  $(FIRMWARE)/User/mapa_bin.c $(FIRMWARE)/User/mapa_eti.c \
-	  $(FIRMWARE)/User/mapa_datos.c $(FIRMWARE)/User/zona_alta.c -o $@ $(M4LIBS)
+	  $(FIRMWARE)/User/mapa_datos.c $(FIRMWARE)/User/zona_alta.c \
+	  $(FIRMWARE)/User/bandera.c -o $@ $(M4LIBS)
 
 out/m4_rds.elf: m4/m4_rds.c m4/start.c $(M4DEPS)
 	@mkdir -p out
@@ -6962,3 +7248,124 @@ comprueba: wfmrev wfmcal
 ifneq ($(wildcard vendor/gfx.c),)
 comprueba: infoancho
 endif
+
+# =====================================================================
+# EL SILENCIADOR CONTADO DESDE EL SUELO DE RUIDO (07/12/2026)
+# =====================================================================
+#
+# El silenciador de AM y de FM estrecha tenia el umbral en CUENTAS DEL
+# CONVERTIDOR, y eso deja de valer en cuanto el suelo de ruido cambia: por
+# el tercer armonico -el camino por el que la radio recibe por encima de
+# 180 MHz- el canal entero llega unos 30 dB mas abajo, asi que el ajuste
+# que abre bien en 2 metros no abre NUNCA en 70 cm aunque la portadora se
+# vea en la cascada.
+#
+# Este banco mide el arreglo por donde se oye: muestras crudas I/Q por
+# demod_am_process_raw() y la bandera del silenciador de verdad. Lo que
+# comprueba, y en este orden:
+#
+#   - que en onda corta y en 2 metros la puerta abre y cierra en los
+#     MISMOS BLOQUES que la version absoluta -que esta rehecha dentro del
+#     banco, alimentada con la lectura de nivel sin corregir que el
+#     firmware sigue publicando-;
+#   - que con el suelo 30 dB mas bajo abre con la misma relacion
+#     señal/ruido, que es el fallo que se arregla;
+#   - que una portadora presente todo el rato no se aprende como suelo y
+#     no acaba cerrando la puerta encima de la señal;
+#   - y que al volver de 70 cm a onda corta la puerta no se queda abierta
+#     con el ruido de banda.
+#
+# Ver el bloque de SQL_SUELO_REF_MAG en demod_am.c.
+out/sqlrel: sim/sql_relativo.c sim/demod_stubs.c $(FIRMWARE)/User/demod_am.c \
+            $(DEMOD_REALES)
+	@mkdir -p out
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -I $(FIRMWARE)/User -o $@ $(FUENTES) $(LDLIBS)
+
+.PHONY: sqlrel
+sqlrel: out/sqlrel ; ./out/sqlrel
+
+comprueba: sqlrel
+
+# =====================================================================
+# LAS BALIZAS DEL NCDXF/IARU (07/12/2026)
+# =====================================================================
+#
+# Dieciocho estaciones turnandose en cinco frecuencias, diez segundos cada
+# una, en un ciclo de tres minutos pegado al UTC. Todo lo que hace
+# User/baliza.c es decir QUIEN emite donde y cuanto le queda, y eso es una
+# division y un modulo: justo la clase de cuenta que parece evidente, se
+# escribe al reves y nadie lo nota hasta que la pantalla lleva meses
+# diciendo la baliza de al lado.
+#
+# El ancla son TRES OBSERVACIONES de la radio de verdad, con el reloj
+# delante y la estacion oida anotada. Lo demas -que las cinco frecuencias
+# den siempre cinco estaciones distintas, que en un ciclo cada una salga
+# una vez en cada frecuencia, que la cuenta atras no se salga de 1..10 y
+# que la medianoche no parta el ciclo- se mide barriendo los 86.400
+# segundos del dia, que es barato y no deja huecos.
+#
+# Enlaza gfx2/idioma.c por LDLIBS, como todos: la tabla guarda el nombre
+# del pais con T() y baliza_pais() lo saca con idioma().
+out/baliza: sim/baliza.c $(FIRMWARE)/User/baliza.c $(FIRMWARE)/User/baliza.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -I $(FIRMWARE)/User -o $@ $(FUENTES) $(LDLIBS)
+
+.PHONY: baliza
+baliza: out/baliza ; ./out/baliza
+
+comprueba: baliza
+
+# =====================================================================
+# LOS MODULOS EN RAM (09/12/2026)
+# =====================================================================
+#
+# El por que entero esta en User/modulo.h. En corto: un .BIN de la carpeta
+# Mod del disco se monta en 0x20000000 en el arranque, ANTES de que nada
+# empiece, y se queda con la radio hasta el siguiente reinicio. La unica
+# puerta entre ese fichero y el salto es modulo_vale().
+#
+# LOS DOS BANCOS MIDEN DOS MITADES DISTINTAS, y por eso van separados:
+#
+#   modulo       el fichero. Que entre lo que tiene que entrar y rebote
+#                todo lo demas: magia, longitud, CRC, las dos versiones,
+#                los tamaños imposibles y la tabla de vectores.
+#   modulotabla  la tabla que el anfitrion deja en 0x08008210, que es lo
+#                que sustituye a atar cada modulo al CRC exacto de una
+#                compilacion. Que este donde se dijo, que diga la version
+#                que de verdad corre, y que lo que ANUNCIA y lo que la
+#                puerta EXIGE sigan siendo el mismo numero.
+#
+# Se compilan con -DMODULO_EN_PC, que deja fuera la mitad de modulo.c que
+# toca registros -apagar interrupciones, mover el VTOR, saltar-. Eso no se
+# puede medir aqui y estos bancos no fingen medirlo.
+#
+# Arrastran spi_flash.c y los dos simuladores de siempre porque modulo.c
+# usa cargador_crc32() para no tener dos implementaciones del mismo CRC en
+# el arbol, y cargador.c viene con el lector del disco detras. Y arrastran
+# fonts_data.c porque la tabla apunta a las SIETE fuentes de verdad: con
+# fuentes de pega el banco no diria nada sobre las que hay.
+MODFUENTES = sim/w25q_sim.c sim/gd32_pines.c $(FIRMWARE)/User/spi_flash.c \
+             $(FIRMWARE)/User/cargador.c $(FIRMWARE)/User/modulo.c \
+             $(FIRMWARE)/User/fonts_data.c
+
+out/modulo: sim/modulo.c $(MODFUENTES) $(FIRMWARE)/User/modulo.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DMODULO_EN_PC -I $(FIRMWARE)/User -o $@ \
+	      sim/modulo.c $(MODFUENTES) $(LDLIBS)
+
+.PHONY: modulo
+modulo: out/modulo ; ./out/modulo
+
+comprueba: modulo
+
+# Este lleva la raiz del firmware como argumento: ademas de la tabla mira
+# los dos enlazadores, que son los que de verdad la clavan en su sitio.
+out/modulotabla: sim/modulotabla.c $(MODFUENTES) $(FIRMWARE)/User/modulo.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DMODULO_EN_PC -I $(FIRMWARE)/User -o $@ \
+	      sim/modulotabla.c $(MODFUENTES) $(LDLIBS)
+
+.PHONY: modulotabla
+modulotabla: out/modulotabla ; ./out/modulotabla $(FIRMWARE)
+
+comprueba: modulotabla

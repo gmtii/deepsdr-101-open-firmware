@@ -121,6 +121,13 @@ int16_t ft8_modo_dt_ms(void);
  * FT8_MODO_LINEAS-1; devuelve cadena vacia si ahi no hay nada todavia. */
 const char *ft8_modo_linea(uint8_t i);
 
+/*
+ * El INDICE DXCC de pais del renglon `i`, o DXCC_SIN_PAIS si ese mensaje
+ * no traia un prefijo conocido. Es para la bandera de la lista; el nombre
+ * ya va escrito dentro del propio renglon.
+ */
+uint8_t ft8_modo_pais(uint8_t i);
+
 /* Vacia la lista de mensajes. No toca la captura en curso: lo que se este
  * oyendo ahora sigue su camino y saldra al cerrarse la ranura. */
 void ft8_modo_borra(void);

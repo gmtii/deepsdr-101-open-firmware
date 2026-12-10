@@ -87,8 +87,15 @@ int main(int argc, char **argv)
          * de 70 cm, anadido a proposito). Se sube a 500 MHz: esto esta aqui
          * para cazar un cero de mas o de menos al teclear una frecuencia, no
          * para opinar sobre hasta donde llega el sintonizador.
+         *
+         * Y EL SUELO BAJA DE 30 kHz A 10 kHz - 07/12/2026, con el muestreo
+         * directo: la banda VLF entra en 19,6 kHz, que con el suelo viejo
+         * salia "fuera de rango" siendo correcta. Por el mismo criterio de
+         * arriba: esto caza ceros de mas o de menos, no opina sobre el
+         * alcance. Quien opina sobre el alcance es vlf_clamp(), y lo mide
+         * su propio banco.
          */
-        if (banda[i].hz < 30000UL || banda[i].hz > 500000000UL) {
+        if (banda[i].hz < 10000UL || banda[i].hz > 500000000UL) {
             printf("  FUERA DE RANGO: %s\n", banda[i].nombre); fallos++;
         }
     }

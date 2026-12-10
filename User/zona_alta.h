@@ -194,6 +194,11 @@ uint32_t za_tope(void);
  * tools/fuente_pack.py y splash_screen.c. Es la tercera de las cuatro que
  * admite el directorio. */
 #define ZA_TIPO_SPLASH   0x464C5053UL   /* 'S','P','L','F' */
+/* 05/12/2026: las banderas de los paises, 153 de 24x16 a 4 bits. Es la
+ * CUARTA y ultima que admite el directorio tal como esta: el dia que haga
+ * falta una quinta se sube ZA_SEC_MAX, que son 16 bytes de SRAM por
+ * hueco, no un cambio de formato. Ver tools/bandera_pack.py. */
+#define ZA_TIPO_BANDERA  0x444E4142UL   /* 'B','A','N','D' */
 
 /*
  * Lee el directorio. Devuelve 1 si hay uno bueno en 0x101000.

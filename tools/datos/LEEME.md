@@ -8,8 +8,8 @@ de terceros**, no las mantiene este proyecto, y **caducan cada seis meses**.
 | `hfcc.txt`          | **HFCC**, horario operativo de la temporada. 3.114 filas.    | sí        |
 | `hfcc_sitios.txt`   | Su tabla de emplazamientos, con coordenadas. 701 entradas.   | sí        |
 | `hfcc_emisoras.txt` | Su tabla de emisoras: código → nombre.                      | sí        |
-| `eibi.txt`          | EiBi, versión por frecuencia. 8.226 filas.                   | sí        |
-| `aoki.txt`          | Aoki (Nagoya DXers Circle), versión corta. 5.352 filas.      | sí        |
+| `eibi.txt`          | EiBi, versión por frecuencia. 8.385 filas (B26).             | sí        |
+| `aoki.txt`          | Aoki (Nagoya DXers Circle), versión corta. 5.352 filas (B26).| sí        |
 | `aoki_xy.txt`       | El mismo Aoki en versión ancha: sitio entero y coordenadas.  | sí        |
 
 ## Las tres no son la misma cosa
@@ -58,16 +58,24 @@ horario y las tablas de referencia; aquí se guardan como `hfcc.txt`,
 **EiBi** — <http://www.eibispace.de/>
 
 Se baja el fichero de la temporada, en la *versión por frecuencia* (el que
-empieza por `BC A26 - The comprehensive shortwave broadcasting schedule` y
-tiene debajo `FREQUENCY VERSION`), y se guarda aquí como `eibi.txt`. En su
+empieza por `BC <temporada> - The comprehensive shortwave broadcasting
+schedule` —hoy `BC B26`— y tiene debajo `FREQUENCY VERSION`), y se guarda
+aquí como `eibi.txt`. El enlace directo es
+<http://www.eibispace.de/dx/eibi.txt>, que es el mismo `freq-b26.txt` de la
+portada. En su
 propia cabecera dice **«Free to copy + distribute»**, y por eso la copia
 que generó el `BD.BIN` de hoy está en el repositorio: así cualquiera puede
 rehacer el mismo fichero byte a byte sin depender de que la web siga
 publicando esa temporada.
 
 **Aoki** — lista del Nagoya DXers Circle, publicada en
-<https://www4.plala.or.jp/nagoya/> (fichero de texto de la temporada).
-Se guarda aquí como `aoki.txt`.
+<https://www4.plala.or.jp/nagoya/> (fichero de texto de la temporada, que
+se descarga con el nombre `userlist1.txt`). Se guarda aquí como `aoki.txt`.
+Ojo con el calendario: Aoki publica la suya **semanas después** que EiBi
+—la B26 salió el 26 de noviembre, un mes larga después de empezar la
+temporada—, así que durante ese hueco toca armar con la de EiBi nueva y la
+de Aoki vieja. Se puede: HFCC ya está en la temporada que corre y manda
+sobre la radiodifusión, y las utilitarias de EiBi no caducan.
 
 Está copiada aquí, igual que la de EiBi, para que el `BD.BIN` se pueda
 rehacer tal cual. A diferencia de EiBi, **no trae ninguna nota de permiso
@@ -126,9 +134,35 @@ python3 ../emisoras_pack.py eibi.txt aoki.txt EMISORAS.BIN 1 \
 # 2. los modelos de avión, del CSV de OpenSky
 python3 ../icao24.py aircraft-database-complete-2025-08.csv ICAO24.BIN 827392
 
-# 3. y se juntan en el único fichero que se copia al disco USB de la radio
-python3 ../datos_pack.py BD.BIN ICAO24.BIN EMISORAS.BIN
+# 3. la fuente del arranque, que sale del propio firmware
+python3 ../fuente_pack.py font_rain_16 ../../build/SPLF.BIN
+
+# 4. las banderas de los países, que se DIBUJAN (no se copian de ningún
+#    sitio) a partir de la propia tabla de dxcc.c
+python3 ../bandera_pack.py BANDERA.BIN
+
+# 5. y se juntan en el único fichero que se copia al disco USB de la radio
+python3 ../datos_pack.py BD.BIN ICAO24.BIN EMISORAS.BIN ../../build/SPLF.BIN \
+        BANDERA.BIN
 ```
+
+**El paso 3 faltaba aquí hasta el 30/11/2026**, y no era inofensivo: el
+`BD.BIN` de verdad lleva **cuatro** secciones y quien siguiera este guion al
+pie de la letra armaba uno de dos, sin la fuente del arranque. `SPLF` sale
+del propio `User/fonts_data.c`, así que no es un dato de terceros ni caduca:
+se regenera y tiene que salir idéntica.
+
+**Y el paso 4 faltaba desde el 05/12/2026**, el día que entraron las
+banderas: este guión siguió diciendo «tres secciones» mientras el fichero
+ya llevaba cuatro. Es el mismo descuido, dos versiones después. `BANDERA.BIN`
+también sale del propio árbol —de la tabla de países de `User/dxcc.c`— así
+que tampoco es un dato de terceros: se regenera y tiene que salir idéntico.
+
+**Y si tocas `k_dxcc[]` hay que rehacerlo.** El índice de país es una
+posición en esa tabla, y el fichero trae su suma: si no cuadra con la del
+firmware, la radio no pinta **ninguna** bandera. Es a propósito —una tabla
+corrida pinta la bandera equivocada al lado del nombre correcto, y eso no se
+ve mirando.
 
 El CSV de OpenSky se baja de
 <https://opensky-network.org/datasets/metadata/>; la cabecera de

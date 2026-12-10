@@ -364,6 +364,76 @@ typedef enum {
      * guardaba y la fila lo decia: "se toca para bajarlo; no se guarda".
      */
     SET_X_FPS_MS,
+    /*
+     * LA DERIVA DEL CRISTAL DEL RELOJ, EN CENTESIMAS DE PPM - 18/11/2026.
+     *
+     * Pedido por el usuario que propuso RWM. Se guarda porque medirla
+     * cuesta DIAS -ver rtc_deriva.h-: perderla en cada apagado seria
+     * hacerle empezar de cero cada vez, que es justo lo que convierte una
+     * funcion util en una que nadie usa.
+     *
+     * Al final, como manda el comentario de SET_X_IDIOMA: un CONFIG.CSV de
+     * una version anterior no la trae, su bit queda a 0 y arranca en cero,
+     * que es "sin calibrar" y es lo correcto.
+     */
+    SET_X_RTC_PPM,
+    /*
+     * LA CUARTA LINEA DEL BANCO DE FILTROS, PA5 - 06/12/2026.
+     *
+     * El banco de entrada se maneja con tres patillas -PA1, PA2 y PA5- y
+     * las cuatro posiciones documentadas salen SOLO de PA1 y PA2: PA5 esta
+     * a cero en las cuatro. rf_lpf.h lo lleva apuntado desde que se
+     * escribio el modulo, con la sospecha de que sea un bypass, un
+     * atenuador o un rango de mas, y con el encargo de ampliar el modulo
+     * si resultaba serlo en vez de dejar el pin al aire.
+     *
+     * Con el dial llegando a 480 MHz por el tercer armonico esa sospecha
+     * deja de ser teorica: si PA5 es el bypass del filtro, AHI esta la
+     * sensibilidad en UHF, porque la posicion mas alta del banco es un
+     * paso-bajo de 180 MHz y 435 MHz esta muy por encima.
+     *
+     * ESTO NO ES UN AJUSTE DE GUSTO NI SABEMOS QUE HACE. Es un
+     * interruptor para MEDIR: se pone, se mira el medidor sobre una señal
+     * conocida, y se apunta. Por defecto va APAGADO, que es exactamente lo
+     * que hacia la radio hasta hoy.
+     *
+     * Se guarda porque una medida a medias que se pierde al apagar es una
+     * medida que no se termina.
+     *
+     * Al final de la lista, como manda el comentario de SET_X_IDIOMA.
+     */
+    SET_X_LPF_PA5,      /* cuarta linea del banco de filtros, 0/1 */
+    /*
+     * EL RANGO DEL BANCO DE FILTROS, A LA FUERZA - 06/12/2026.
+     *
+     * 0 = automatico, que es lo de siempre. 1..4 = esa posicion y solo
+     * esa, pase lo que pase con el dial.
+     *
+     * Mismo motivo que SET_X_LPF_PA5 y la misma categoria: no es un
+     * ajuste de escucha, es un interruptor para MEDIR. Los cuatro tramos
+     * estan documentados hasta 180 MHz y lo que hacen por encima no lo
+     * sabe nadie; con el dial llegando a 480 eso ya no es teorico.
+     *
+     * Se pone en el CONFIG.CSV, con `lpf_rango,3`.
+     */
+    SET_X_LPF_RANGO,    /* 0 = automatico, 1..4 = fijo */
+    /*
+     * EL ESPECTRO FINO - 07/12/2026.
+     *
+     * 0 = la transformada de siempre, del tamaño del bloque de audio.
+     * 1 = la de 512, que es el doble de resolucion en hercios por bin.
+     * Lo que hace y lo que cuesta esta delante de sdr_rx_par(), en
+     * sdr_rx.h.
+     *
+     * Se guarda porque es una preferencia de como se mira el espectro,
+     * no un interruptor de medir: quien lo quiere, lo quiere siempre.
+     * Nace APAGADO, que es lo que la radio ha hecho hasta hoy.
+     *
+     * Se pone en el CONFIG.CSV, con `rbw_fina,1`.
+     *
+     * Al final de la lista, como manda el comentario de SET_X_IDIOMA.
+     */
+    SET_X_RBW_FINA,     /* 0 = normal, 1 = 512 bins */
     SET_X_N
 } settings_extra_id_t;
 

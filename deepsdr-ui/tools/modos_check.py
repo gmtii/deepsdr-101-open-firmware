@@ -258,8 +258,28 @@ def main(ruta):
             marca = '   *** %d NO SE DIBUJAN ***' % (n - UIC_CELLS)
         print('    %-14s %d de %d modos%s' % (fam, n, UIC_CELLS, marca))
         if n == 0:
-            print('  FALLA: la categoria %s no tiene ningun modo' % fam)
-            fallos += 1
+            # UNA FAMILIA VACIA PUEDE SER LEGITIMA - 10/12/2026.
+            #
+            # Hasta Modulos, toda familia salia de k_demod_modes[] y una
+            # sin filas solo podia ser un olvido: una pestaña que se abre
+            # sin nada dentro.
+            #
+            # Modulos no sale de la tabla. Sus celdas son los ficheros
+            # .BIN del disco, o sea que la tabla NO puede tener filas
+            # suyas y que esten a cero es lo correcto.
+            #
+            # Pero no se excusa por el nombre: se exige la prueba de que
+            # alguien la rellena por otro lado, que es la rama de
+            # cfg_cat_de() que manda a esa familia sin mirar la tabla. Si
+            # esa rama desaparece, la pestaña se queda vacia de verdad y
+            # esto vuelve a fallar, que es lo que tiene que pasar.
+            fuera = re.search(r'return\s*\([^;]*\)\s*\?\s*%s\s*:' % fam, src)
+            if fuera:
+                print('      (vacia a proposito: cfg_cat_de() la rellena '
+                      'fuera de la tabla)')
+            else:
+                print('  FALLA: la categoria %s no tiene ningun modo' % fam)
+                fallos += 1
         if n > UIC_CELLS:
             # cfg_fill() recorre la tabla con `n < UIC_CELLS` y PARA ahi.
             # El modo 17 no sale por ningun lado: ni se dibuja, ni avisa,

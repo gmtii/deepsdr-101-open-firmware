@@ -509,14 +509,21 @@ static const struct {
      * este fichero - lo decodifica User/rds.c. */
     {        0UL, "RDS - la FM que escuches",   0U, 1U, 0U },
     /*
-     * RWM, las tres. Envolvente -es portadora conmutada, A1A- y ocho
-     * muestras por bloque: a 3.000 por segundo un pulso de 20 ms son 60
-     * muestras y el del minuto 1.500, de sobra para medirlos. Ver
-     * hora_rwm.h.
+     * RWM, las tres. Ocho muestras por bloque: a 3.000 por segundo un pulso
+     * de 20 ms son 60 muestras y el del minuto 1.500, de sobra para
+     * medirlos.
+     *
+     * Y POR I/Q, NO POR ENVOLVENTE -el `fase` a 1-, aunque RWM no lleve
+     * nada en la fase. La columna no dice "lee la fase": dice "damelo sin
+     * detectar", que es justo lo que hace falta. La primera version pedia
+     * la envolvente ya hecha, y detectar con los 4 kHz enteros del filtro
+     * de canal dentro cuesta 10,9 dB medidos -sim/rwm_iq.c-. El que
+     * convierte I y Q en magnitud es ahora rwm_feed_iq(), DESPUES de
+     * estrechar. Ver hora_rwm.h y RWM_IQ_HZ.
      */
-    {  4996000UL, "RWM - 4996 kHz, Rusia",       0U, 8U, 0U },
-    {  9996000UL, "RWM - 9996 kHz, Rusia",       0U, 8U, 0U },
-    { 14996000UL, "RWM - 14996 kHz, Rusia",      0U, 8U, 0U }
+    {  4996000UL, "RWM - 4996 kHz, Rusia",       1U, 8U, 0U },
+    {  9996000UL, "RWM - 9996 kHz, Rusia",       1U, 8U, 0U },
+    { 14996000UL, "RWM - 14996 kHz, Rusia",      1U, 8U, 0U }
 };
 _Static_assert((int)(sizeof(k_emisoras) / sizeof(k_emisoras[0])) == (int)HORA_N,
                "k_emisoras[] y hora_emisora_t se han desincronizado");
@@ -1647,6 +1654,19 @@ static void feed_envolvente(float env)
  * angulo gira entero, que es precisamente lo que el desenrollado de
  * feed_fase() no puede comerse.
  */
+/*
+ * POR AQUI ENTRAN I Y Q PROMEDIADOS, y de aqui salen por dos caminos.
+ *
+ * demod_am.c no sabe -ni tiene por que- que RWM no lleva nada en la fase:
+ * el solo mira la columna `fase` de la tabla, promedia I y Q y los deja
+ * aqui. El reparto se hace en este fichero, igual que el de dcf77_feed().
+ */
+void dcf77_feed_iq(float i, float q)
+{
+    if (hora_es_rwm(s_emisora)) { rwm_feed_iq(i, q); return; }
+    dcf77_feed(dcf77_fase_iq(i, q));
+}
+
 float dcf77_fase_iq(float i, float q)
 {
     int k;

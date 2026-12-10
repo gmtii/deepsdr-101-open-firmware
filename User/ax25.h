@@ -92,8 +92,18 @@
 
 typedef struct {
     uint8_t  enganchado;   /* 1 = se han visto banderas hace poco */
-    uint32_t tramas_ok;    /* tramas con la comprobacion correcta */
-    uint32_t tramas_mal;   /* tramas completas que no la pasaron */
+    uint32_t tramas_ok;    /* tramas aceptadas: comprobacion Y direcciones */
+    uint32_t tramas_mal;   /* tramas completas que no pasaron la comprobacion */
+    /*
+     * LAS QUE PASAN LA COMPROBACION Y AUN ASI NO SON UNA TRAMA - 24/11/2026.
+     *
+     * La comprobacion son 16 bits, o sea que una de cada 65.536 cadenas de
+     * ruido la pasa por casualidad. No es un numero teorico: medido con
+     * ruido blanco, el camino de 9.600 abre 6,2 tramas candidatas por
+     * segundo y sale MEDIA TRAMA FALSA POR HORA, con su hora puesta y su
+     * aspecto de trama. Ver ax25.c, direcciones_validas().
+     */
+    uint32_t tramas_falsas;
     uint32_t banderas;
     float    nivel;
 } ax25_info_t;

@@ -23,6 +23,61 @@
 static int16_t s_raw_buf[RAW_TOTAL_WORDS_MAX];
 
 /*
+ * LA VENTANA DE 512 MUESTRAS SEGUIDAS, PARA EL ESPECTRO - 07/12/2026.
+ *
+ * QUE PROBLEMA RESUELVE. El espectro se dibuja con una transformada del
+ * tamaño del bloque de audio, y en AM/SSB/FM estrecha ese bloque son 256
+ * muestras a 96 kHz: 375 Hz por bin. Para ver dos portadoras juntas o el
+ * hueco de un filtro eso es grueso. Con 512 son 187,5 Hz, la mitad.
+ *
+ * Y POR QUE NO SE PODIA ANTES. El bloque de audio no se puede agrandar:
+ * lo fija el DMA y de el cuelgan la latencia del audio y todos los
+ * decodificadores. Lo que hace falta son 512 muestras SEGUIDAS EN EL
+ * TIEMPO, que son dos medias consecutivas del mismo buffer.
+ *
+ * Y leerlas de ahi directamente NO VALE. El DMA escribe alternando las dos
+ * mitades, asi que cuando acaba la mitad 1 ya esta escribiendo encima de la
+ * 0: el par que se leyera saldria roto por la mitad mas vieja. Por eso las
+ * muestras se COPIAN a una ventana aparte segun van llegando, y la ventana
+ * no se toca mientras el que la lee no se la lleve.
+ *
+ * Y LA VENTANA NO CUESTA RAM. s_raw_buf esta dimensionado para el bloque
+ * grande de FM ancha -512 muestras- y con el bloque de 256 el DMA solo usa
+ * la primera mitad de el: la cola sobra entera. Las dos condiciones van
+ * juntas por construccion, porque esta ventana solo se usa con el bloque de
+ * 256, que es justo cuando la cola esta libre. En FM ancha el bloque YA es
+ * de 512 y no hace falta nada de esto.
+ *
+ * Los dos _Static_assert de abajo son los que sostienen las dos frases
+ * anteriores: si alguien cambia los tamaños, no compila.
+ */
+#define PAR_MUESTRAS  (2U * (uint32_t)SDR_RX_BLOCK_SAMPLES)
+#define PAR_PALABRAS  (PAR_MUESTRAS * 2U)
+#define PAR_BASE      (RAW_TOTAL_WORDS_MAX - PAR_PALABRAS)
+
+_Static_assert(SDR_RX_BLOCK_SAMPLES_MAX == 2U * SDR_RX_BLOCK_SAMPLES,
+               "la ventana de 512 se apoya en que el bloque grande es el doble del pequeno");
+_Static_assert(PAR_BASE >= 4U * SDR_RX_BLOCK_SAMPLES,
+               "la ventana de 512 se solaparia con lo que el DMA esta escribiendo");
+
+/* Lo enciende main.c cuando quiere el espectro fino; apagado, la
+ * interrupcion no copia nada y esto no cuesta ni un ciclo. */
+static volatile uint8_t s_par_quiero;
+
+/* SDR_PAR_VACIA / SDR_PAR_MEDIA / SDR_PAR_LLENA. Mientras vale LLENA la
+ * interrupcion no escribe en la ventana. La regla que lo mueve es
+ * sdr_rx_par_paso(), en la cabecera, para que el simulador la mida. */
+static volatile uint8_t s_par_estado;
+
+/* 0 = I/Q normal, 1 = canal izquierdo del convertidor en I y cero en Q,
+ * 2 = el derecho. Ver sdr_rx_par_real() en la cabecera. */
+static volatile uint8_t s_par_real;
+
+/* El corrector de espejo, encendido salvo que main.c lo apague. Ver
+ * sdr_rx_iqbal() en la cabecera. */
+static volatile uint8_t s_iqbal_on = 1U;
+
+/*
  * Active block size + its derived word counts - set by sdr_rx_init()
  * (boots at SDR_RX_BLOCK_SAMPLES/48kHz) and sdr_rx_reconfigure()
  * (05/08/2026, added for WFM's 192kHz reactivation - see sdr_rx.h's
@@ -30,6 +85,7 @@ static int16_t s_raw_buf[RAW_TOTAL_WORDS_MAX];
  * fixed-size while THESE track which part of it is live).
  */
 static uint32_t s_block_samples  = SDR_RX_BLOCK_SAMPLES;
+
 static uint32_t s_raw_half_words = SDR_RX_BLOCK_SAMPLES * 2U;
 static uint32_t s_raw_total_words = SDR_RX_BLOCK_SAMPLES * 4U;
 
@@ -931,7 +987,13 @@ void DMA0_Channel3_IRQHandler(void)
      * Es el canje que esta escrito en la cabecera de ese interruptor: en FM
      * ancha descartar bloques salia mas caro que el ruido que evitaba.
      */
-    if ((half != 0) && (s_bloque_parecio_roto == 0U)) {
+    /*
+     * Y DESDE EL 07/12/2026 CON INTERRUPTOR, por el muestreo directo de
+     * VLF: sin par en cuadratura este lazo no corrige, fabrica. El porque
+     * entero esta en sdr_rx_iqbal(), en la cabecera. Arranca encendido, asi
+     * que mientras nadie lo llame esto se porta igual que siempre.
+     */
+    if ((half != 0) && (s_bloque_parecio_roto == 0U) && (s_iqbal_on != 0U)) {
         /* half apunta dentro de s_raw_buf, que no es const; el const de la
          * variable local es para el gancho, que no debe escribir. */
         int16_t *b = &s_raw_buf[(half == &s_raw_buf[0]) ? 0U : s_raw_half_words];
@@ -978,6 +1040,77 @@ void DMA0_Channel3_IRQHandler(void)
          * sitio o alguien lo quiera a mano.
          */
         iqbal_bloque(b, s_block_samples);
+    }
+
+    /*
+     * Y AQUI SE VA ARMANDO LA VENTANA DE 512 - 07/12/2026.
+     *
+     * VA DESPUES DEL CORRECTOR a proposito: lo que se copia tiene que ser
+     * exactamente lo mismo que se lleva sdr_rx_poll_block_iq(), que lee
+     * este buffer YA corregido. Copiando antes, el espectro fino y el
+     * normal enseñarian dos cosas distintas de la misma señal.
+     *
+     * SOLO SE ACEPTA la mitad 0 seguida de la mitad 1, que es el unico
+     * par que va seguido en el tiempo. Cualquier otra cosa -una mitad
+     * perdida porque el bucle llego tarde, una mitad que el chequeo de
+     * corrupcion marco, un cambio de tamaño de bloque- deja la ventana a
+     * cero y se vuelve a empezar: mas vale un cuadro menos que un cuadro
+     * con un salto en medio, que en una transformada sale como un suelo
+     * de ruido falso de punta a punta.
+     *
+     * LA REGLA SE MUDO A LA CABECERA - 07/12/2026, con el muestreo directo.
+     * Lo que decide cuando se acepta una mitad y cuando se tira el par es
+     * ahora sdr_rx_par_paso(), en sdr_rx.h: misma logica, misma linea de
+     * maquina -es `static inline` y esta es la unica llamada-, pero
+     * compilable fuera de la radio y por tanto medible. Ver el banco
+     * deepsdr-ui/sim/vlf_ventana.c.
+     */
+    {
+        uint8_t que = 0U;
+        uint8_t copia = 0U;
+        uint8_t nuevo;
+
+        if (s_par_quiero != 0U)          { que |= SDR_PAR_PEDIDA; }
+        if (half != 0)                   { que |= SDR_PAR_MITAD; }
+        if (s_block_samples == (uint32_t)SDR_RX_BLOCK_SAMPLES) {
+            que |= SDR_PAR_PEQUENO;
+        }
+        if (s_bloque_parecio_roto != 0U) { que |= SDR_PAR_ROTA; }
+        if ((half != 0) && (half != &s_raw_buf[0])) {
+            que |= SDR_PAR_SEGUNDA;
+        }
+
+        nuevo = sdr_rx_par_paso(s_par_estado, que, &copia);
+
+        if (copia != 0U) {
+            uint8_t segunda = (uint8_t)(copia == 2U);
+            const int16_t *o = &s_raw_buf[segunda ? s_raw_half_words : 0U];
+            int16_t *d = &s_raw_buf[PAR_BASE
+                                    + (segunda ? (PAR_PALABRAS / 2U) : 0U)];
+            uint8_t real = s_par_real;
+            uint32_t j;
+
+            if (real == 0U) {
+                for (j = 0; j < (PAR_PALABRAS / 2U); j++) { d[j] = o[j]; }
+            } else {
+                /*
+                 * MUESTRA REAL: el canal elegido a la I y cero a la Q. El
+                 * buffer del DMA no se toca, asi que el audio y el gancho
+                 * del demodulador reciben lo mismo de siempre. El porque de
+                 * cero -y no el canal duplicado- esta en sdr_rx_par_real().
+                 */
+                uint32_t c = (real == 2U) ? 1U : 0U;
+
+                for (j = 0; j < (uint32_t)SDR_RX_BLOCK_SAMPLES; j++) {
+                    d[2U * j]      = o[2U * j + c];
+                    d[2U * j + 1U] = 0;
+                }
+            }
+            __DMB();
+        }
+
+        /* Y el estado DESPUES de copiar, nunca antes: ver sdr_rx_par_paso(). */
+        s_par_estado = nuevo;
     }
 
     /*
@@ -1049,3 +1182,61 @@ uint32_t sdr_rx_poll_block_iq(int16_t *i_out, int16_t *q_out, uint32_t max_n)
     (void)s_last_half_delivered; /* superseded by the ISR model */
     return 1U;
 }
+
+/*
+ * LA VENTANA DE 512, PARA EL QUE DIBUJA.
+ *
+ * No hace falta apagar la interrupcion para leerla: mientras el estado
+ * vale 2 la interrupcion no escribe ahi -lo comprueba antes de tocar
+ * nada-, y el unico que lo baja de 2 es este lector. O sea que la ventana
+ * es suya hasta que la suelta.
+ */
+uint32_t sdr_rx_poll_par_iq(int16_t *i_out, int16_t *q_out)
+{
+    uint32_t n;
+
+    if ((s_par_quiero == 0U) || (s_par_estado != SDR_PAR_LLENA)) {
+        return 0U;
+    }
+    for (n = 0; n < PAR_MUESTRAS; n++) {
+        i_out[n] = s_raw_buf[PAR_BASE + 2U * n];
+        q_out[n] = s_raw_buf[PAR_BASE + 2U * n + 1U];
+    }
+    __DMB();
+    s_par_estado = SDR_PAR_VACIA;
+    return 1U;
+}
+
+void sdr_rx_par(uint8_t on)
+{
+    s_par_quiero = (uint8_t)(on ? 1U : 0U);
+    s_par_estado = SDR_PAR_VACIA;
+}
+
+uint8_t sdr_rx_par_puesto(void) { return s_par_quiero; }
+
+/*
+ * EL CANAL, Y POR QUE EL ORDEN DE ESTAS DOS LINEAS BASTA.
+ *
+ * Main escribe, la interrupcion lee. Si el cambio cae justo entre las dos
+ * mitades de un par, la ventana saldria con una mitad de cada canal; con
+ * el estado puesto a cero DESPUES del canal eso no puede publicarse:
+ *
+ *   - si la interrupcion no ha corrido todavia, se encuentra la ventana a
+ *     cero y empieza de nuevo con el canal nuevo;
+ *   - y si ha corrido en medio y ha llegado a dejarla completa, la linea
+ *     de abajo la tira igual, porque se ejecuta despues.
+ *
+ * Un cuadro perdido al cambiar de canal es exactamente lo que se quiere.
+ */
+void sdr_rx_par_real(uint8_t canal)
+{
+    s_par_real = (uint8_t)((canal > 2U) ? 0U : canal);
+    s_par_estado = SDR_PAR_VACIA;
+}
+
+uint8_t sdr_rx_par_real_puesto(void) { return s_par_real; }
+
+void sdr_rx_iqbal(uint8_t on) { s_iqbal_on = (uint8_t)(on ? 1U : 0U); }
+
+uint8_t sdr_rx_iqbal_puesto(void) { return s_iqbal_on; }

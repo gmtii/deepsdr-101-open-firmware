@@ -7,6 +7,7 @@
  * verdad y no una copia.
  */
 #include "hora_rwm.h"
+#include <math.h>   /* sqrtf: la magnitud de I y Q se saca aqui */
 
 /* ---------------------------------------------------------------------
  * LAS DURACIONES, EN MILISEGUNDOS, Y DE DONDE SALEN
@@ -50,9 +51,28 @@
  * mordisco. */
 #define RWM_FUNDE_MS        15U
 
-/* Cuanto hay que estar sin un solo pulso para dejar de creerse el ritmo. Un
- * tren de 1 Hz con un pulso perdido sigue siendo un tren de 1 Hz. */
-#define RWM_OLVIDO_MS     3000U
+/*
+ * Cuanto hay que estar sin un solo pulso para dejar de creerse el ritmo. Un
+ * tren de 1 Hz con un pulso perdido sigue siendo un tren de 1 Hz.
+ *
+ * *** Y OCHO SEGUNDOS NO ES UN NUMERO REDONDO: LO PIDE LA NORMA. ***
+ *
+ * El informe UIT-R TF.2487-0, tabla 23, dice que los trenes no llegan al
+ * final del minuto -acaban en :19:55 y en :29:55- y añade al pie que ADEMAS
+ * se saltan los segundos 56, 57, 58 y 59 de los minutos 9, 14, 19, 24, 29,
+ * 39, 44, 49, 54 y 59. O sea que antes de cada borde de minuto importante
+ * hay un hueco de CINCO SEGUNDOS SIN UN SOLO PULSO, y es a proposito.
+ *
+ * Con el olvido en tres segundos el ritmo se perdia justo ahi, y entonces
+ * marca_minuto() -que con razon exige ritmo- RECHAZABA el borde. Resultado:
+ * el borde de minuto se caia precisamente en los minutos en los que la
+ * emisora lo marca, que son los que valen para poner el reloj. No se habria
+ * encontrado nunca midiendo con una señal inventada: hizo falta leer la
+ * norma.
+ */
+#ifndef RWM_OLVIDO_MS
+#define RWM_OLVIDO_MS     8000U
+#endif
 
 /* ---------------------------------------------------------------------
  * EL SUELO Y EL PICO
@@ -80,9 +100,116 @@
  * intenta, para que el ruido no fabrique pulsos. */
 #define RWM_RAZON_MIN   2.0f
 
+/* ---------------------------------------------------------------------
+ * EL POLO DE LA ENVOLVENTE, Y POR QUE TIENE QUE ESTAR
+ * ---------------------------------------------------------------------
+ * La primera version comparaba la envolvente CRUDA con el corte, sin
+ * filtrar nada. A 3.000 muestras por segundo eso son 1.500 Hz de ruido
+ * entrando en una decision de si/no, y el resultado es que una sola muestra
+ * de ruido por encima del corte ABRE UN PULSO. Con la envolvente a 0,2 de
+ * ruido -unos 20 dB, que en 40 metros de dia es un dia bueno- el ruido
+ * cruzaba el corte unas 30 veces en cada hueco de 900 ms del tren lento, y
+ * el decodificador se quedaba en "manipulacion irregular" para siempre.
+ * Medido: sim/rwm.c, prueba 7, y el barrido de abajo.
+ *
+ * Un polo basta, y es lo mismo que hace dcf77.c -LPF_HZ- tres ficheros mas
+ * alla. El corte se elige por medida, no de oido: lo mas corto que hay que
+ * distinguir son los 20 ms del tren rapido, asi que el polo tiene que dejar
+ * subir eso entero -a 50 Hz la constante de tiempo es 3,2 ms, o sea el 99,8%
+ * en 20 ms- y a cambio recorta el ancho de ruido de 1.500 Hz a 50.
+ *
+ * La guarda del #ifndef es para que el banco pueda barrerlo de verdad: sin
+ * ella un -DRWM_LPF_HZ no cambia nada y el barrido sale plano y mentiroso.
+ */
+#ifndef RWM_LPF_HZ
+#define RWM_LPF_HZ      30.0f
+#endif
+
+/* ---------------------------------------------------------------------
+ * Y EL POLO DE ANTES DE DETECTAR, QUE ES OTRA COSA
+ * ---------------------------------------------------------------------
+ * El de arriba filtra la envolvente, o sea DESPUES de detectar. Este
+ * filtra I y Q, o sea ANTES, y por eso vale mucho mas: el ruido que entra
+ * en la deteccion es el que cabe en el filtro de canal de AM -unos 4 kHz-
+ * y detectar con todo ese ruido dentro tira la relacion senal/ruido antes
+ * de que nadie pueda hacer nada con ella.
+ *
+ * RWM es una portadora conmutada y quieta: no ocupa mas que el ancho que
+ * le dan sus propios flancos. Los pulsos mas cortos son de 20 ms, asi que
+ * con un paso bajo complejo de unas decenas de hercios pasan enteros.
+ *
+ * El limite por arriba lo pone el desvio de sintonia, no la senal: un polo
+ * complejo demasiado estrecho se come la portadora si el dial no esta
+ * clavado. Por eso el barrido del banco mide las dos cosas a la vez, el
+ * ruido que aguanta Y el desvio que tolera. Ver sim/rwm_iq.c.
+ */
+#ifndef RWM_IQ_HZ
+#define RWM_IQ_HZ      200.0f
+#endif
+
+/* ---------------------------------------------------------------------
+ * Y EL FILTRO SE CENTRA DONDE ESTA LA PORTADORA, NO DONDE DEBERIA ESTAR
+ * ---------------------------------------------------------------------
+ * Un paso bajo complejo centrado en continua da por hecho que el dial esta
+ * clavado. No lo esta nunca: el cuarzo se va con la temperatura, el paso de
+ * sintonia es de 1 kHz y el que gira el mando es una persona. Medido: con
+ * el polo en 40 Hz y 100 Hz de desvio, filtrar salia PEOR que no filtrar.
+ *
+ * COMO SE ENCUENTRA, Y SIN UN SOLO ANGULO. El giro por muestra de una
+ * portadora es z[n] por el conjugado de z[n-1]: un numero complejo cuyo
+ * argumento es el desvio y cuyo modulo es la potencia. Se acumula tal cual,
+ * sin sacarle el arcotangente, y ahi esta la gracia: el ruido no es
+ * coherente de una muestra a la siguiente, asi que su producto apunta a
+ * cualquier sitio y SE CANCELA SOLO en la suma. La portadora no. Por eso
+ * esto funciona con la portadora enterrada en ruido, que es justo cuando
+ * hace falta.
+ *
+ * Y como lo que se necesita es el giro, no el angulo, no hay ni atan2 ni
+ * seno ni coseno en todo el camino: el acumulador normalizado A MODULO 1 ya
+ * ES el giro por muestra, y desgirar es multiplicar por el conjugado.
+ *
+ * Con el filtro centrado, el polo puede ser mucho mas estrecho que los
+ * 200 Hz que hacian falta para tragar el desvio. Ver el barrido de
+ * sim/rwm_iq.c.
+ */
+#ifndef RWM_GIRO_A
+#define RWM_GIRO_A     0.0005f    /* lo lento que sigue al dial */
+#endif
+
+
 /* Cuantas separaciones seguidas hacen falta para creerse un tren. Ver
  * s_racha. */
 #define RWM_RACHA       3U
+
+/* ---------------------------------------------------------------------
+ * LA VENTANA DEL BORDE DE MINUTO
+ * ---------------------------------------------------------------------
+ * Levantado por el usuario que reporto RWM: el decodificador tiene que
+ * abrir una ventana para el borde de minuto y despreciar lo que caiga
+ * fuera. Tenia razon y no estaba.
+ *
+ * Un pulso de medio segundo solo es el borde de minuto SI TOCA. Estando el
+ * compas cogido, el contador de segundos ya sabe cuando toca: un pulso
+ * largo en el segundo 23 no es un borde, es una interferencia que ha
+ * pegado dos pulsos o un trozo de otra emisora. Aceptarlo mueve el reloj
+ * casi un minuto entero.
+ *
+ * Se abre en el segundo 55 y no en el 58 porque la norma -UIT-R
+ * TF.2487-0, nota de la tabla 23- se salta los segundos 56 a 59 de ciertos
+ * minutos: el contador se queda clavado en 55 y el borde llega cinco
+ * segundos despues. Con la ventana en 58 se perderian justo esos, que son
+ * los que valen.
+ *
+ * Y hay dos puertas traseras a proposito, porque una ventana que no se
+ * puede abrir deja la radio muda para siempre:
+ *   - si no hay NINGUN borde todavia, cualquiera vale: es como se engancha;
+ *   - si del ultimo hace mas de RWM_VENTANA_MAX_MS, el contador ya no vale
+ *     nada y se vuelve a enganchar a pelo.
+ */
+#ifndef RWM_VENTANA_SEG
+#define RWM_VENTANA_SEG      55U
+#endif
+#define RWM_VENTANA_MAX_MS  90000UL
 
 static float    s_fs;
 /*
@@ -98,6 +225,12 @@ static uint32_t s_n_funde;        /* RWM_FUNDE_MS en muestras */
 static uint32_t s_n_porta;        /* RWM_PORTA_MS en muestras */
 static uint32_t s_n_olvido;       /* RWM_OLVIDO_MS en muestras */
 static float    s_piso, s_pico;
+static float    s_lpf;            /* la envolvente ya filtrada */
+static float    s_lpf_a;          /* el coeficiente del polo */
+static float    s_fi, s_fq;       /* I y Q filtrados, antes de detectar */
+static float    s_iq_a;           /* el coeficiente de su polo */
+static float    s_zi, s_zq;       /* la muestra anterior, para el giro */
+static float    s_ai, s_aq;       /* el giro por muestra, acumulado */
 static uint32_t s_n;              /* muestras desde rwm_init() */
 
 static uint8_t  s_dentro;         /* 1 = dentro de un pulso */
@@ -105,6 +238,18 @@ static uint32_t s_ini;            /* donde empezo el pulso de ahora */
 static uint32_t s_fin_ant;        /* donde acabo el anterior */
 static uint32_t s_ini_ant;        /* donde empezo el anterior */
 static uint8_t  s_hay_ant;
+/*
+ * Y DONDE EMPEZO EL DE ANTES DEL ANTERIOR, que hace falta para una sola
+ * cosa: cuando dos subidas se funden en un pulso -ver s_n_funde-, el que
+ * sirve de referencia para medir la separacion ya no es el anterior, porque
+ * el anterior Y EL DE AHORA SON EL MISMO PULSO. La version de antes ponia
+ * s_hay_ant a cero y se quedaba sin referencia, con dos consecuencias: la
+ * separacion salia 0 y rompia la racha, y s_ini_ant se quedaba clavado en
+ * el primer principio, asi que cada mordisco alargaba el mismo pulso sin
+ * fin. Medido con ruido 0,2: 327 fundidos y ni una separacion valida.
+ */
+static uint32_t s_ini_pre;
+static uint8_t  s_hay_pre;
 
 static uint8_t  s_estado;
 /*
@@ -134,6 +279,20 @@ static uint32_t s_pulsos;
 static uint8_t  s_dob_pos, s_dob_neg, s_dob_dpos, s_dob_dneg;
 static int8_t   s_dut1, s_ddut1;
 
+/*
+ * APUNTA EL PULSO QUE ACABA DE CERRARSE como referencia del siguiente, y
+ * guarda la referencia vieja por si hay que volver a ella: ver s_ini_pre.
+ * Las seis ramas de pulso() hacian estas tres asignaciones a mano.
+ */
+static void apunta(uint32_t ini, uint32_t ancho)
+{
+    s_ini_pre = s_ini_ant;
+    s_hay_pre = s_hay_ant;
+    s_ini_ant = ini;
+    s_fin_ant = ini + ancho;
+    s_hay_ant = 1U;
+}
+
 static uint32_t ms_a_n(uint32_t ms)
 {
     return (uint32_t)((s_fs * (float)ms) / 1000.0f + 0.5f);
@@ -153,8 +312,19 @@ void rwm_init(float fs_hz)
     s_n_porta    = ms_a_n(RWM_PORTA_MS);
     s_n_olvido   = ms_a_n(RWM_OLVIDO_MS);
     s_piso = 0.0f; s_pico = 0.0f;
+    /* 1 - exp(-2*pi*fc/fs) linealizado, igual que dcf77_start(): con fc muy
+     * por debajo de fs el error no llega al 1% y se ahorra una exp(). */
+    s_lpf_a = 6.2831853f * RWM_LPF_HZ / s_fs;
+    if (s_lpf_a > 1.0f) { s_lpf_a = 1.0f; }
+    s_lpf = 0.0f;
+    s_iq_a = 6.2831853f * RWM_IQ_HZ / s_fs;
+    if (s_iq_a > 1.0f) { s_iq_a = 1.0f; }
+    s_fi = 0.0f; s_fq = 0.0f;
+    s_zi = 0.0f; s_zq = 0.0f;
+    s_ai = 0.0f; s_aq = 0.0f;
     s_n = 0U;
     s_dentro = 0U; s_ini = 0U; s_fin_ant = 0U; s_ini_ant = 0U; s_hay_ant = 0U;
+    s_ini_pre = 0U; s_hay_pre = 0U;
     s_estado = (uint8_t)RWM_BUSCA;
     s_racha = 0U; s_racha_de = (uint8_t)RWM_BUSCA;
     s_ultimo_pulso = 0U;
@@ -242,11 +412,16 @@ static void pulso(uint32_t ini, uint32_t ancho)
          * dos trenes.
          */
         if (s_estado == (uint8_t)RWM_1HZ || s_estado == (uint8_t)RWM_10HZ) {
-            marca_minuto(ini);
+            /* Y SOLO SI TOCA. Ver RWM_VENTANA_SEG. */
+            if (!s_marca_hay
+                || s_segundo >= RWM_VENTANA_SEG
+                || n_a_ms(ini - s_marca) > RWM_VENTANA_MAX_MS) {
+                marca_minuto(ini);
+            }
         }
         s_ultimo_pulso = ini;
         s_pulsos++;
-        s_ini_ant = ini; s_fin_ant = ini + ancho; s_hay_ant = 1U;
+        apunta(ini, ancho);
         return;
     }
 
@@ -266,7 +441,7 @@ static void pulso(uint32_t ini, uint32_t ancho)
         else if (sg >= 21U && sg <= 24U) { s_dob_dpos++; }
         else if (sg >= 31U && sg <= 34U) { s_dob_dneg++; }
         s_pulsos++;
-        s_ini_ant = ini; s_fin_ant = ini + ancho; s_hay_ant = 1U;
+        apunta(ini, ancho);
         return;
     }
 
@@ -300,7 +475,7 @@ static void pulso(uint32_t ini, uint32_t ancho)
         }
         s_ultimo_pulso = ini;
         s_pulsos++;
-        s_ini_ant = ini; s_fin_ant = ini + ancho; s_hay_ant = 1U;
+        apunta(ini, ancho);
         return;
     }
 
@@ -315,7 +490,7 @@ static void pulso(uint32_t ini, uint32_t ancho)
         }
         s_ultimo_pulso = ini;
         s_pulsos++;
-        s_ini_ant = ini; s_fin_ant = ini + ancho; s_hay_ant = 1U;
+        apunta(ini, ancho);
         return;
     }
 
@@ -330,14 +505,14 @@ static void pulso(uint32_t ini, uint32_t ancho)
         s_racha = 0U;
         s_ultimo_pulso = ini;
         s_pulsos++;
-        s_ini_ant = ini; s_fin_ant = ini + ancho; s_hay_ant = 1U;
+        apunta(ini, ancho);
         return;
     }
 
     /* Cualquier otra duracion es manipulacion que no cuadra con el reloj:
      * la identificacion en Morse cae aqui, y tambien el ruido. */
     s_estado = (uint8_t)RWM_MORSE;
-    s_ini_ant = ini; s_fin_ant = ini + ancho; s_hay_ant = 1U;
+    apunta(ini, ancho);
 }
 
 void rwm_feed(float muestra)
@@ -346,6 +521,11 @@ void rwm_feed(float muestra)
     float corte, salida, razon;
 
     s_n++;
+
+    /* EL POLO VA LO PRIMERO: lo que miran el suelo, el pico y el comparador
+     * es la envolvente FILTRADA, no la cruda. Ver RWM_LPF_HZ. */
+    s_lpf += s_lpf_a * (v - s_lpf);
+    v = s_lpf;
 
     /* El suelo y el pico, los dos con ataque y caida distintos. Ver sus
      * constantes. */
@@ -379,7 +559,11 @@ void rwm_feed(float muestra)
                 if (s_hay_ant && (s_n - s_fin_ant) <= s_n_funde
                     && s_ini_ant != 0U) {
                     s_ini = s_ini_ant;
-                    s_hay_ant = 0U;   /* ya no cuenta como pulso cerrado */
+                    /* El anterior deja de ser un pulso cerrado -es ESTE- y
+                     * la referencia para medir la separacion pasa a ser el
+                     * de antes que el. Ver s_ini_pre. */
+                    s_ini_ant = s_ini_pre;
+                    s_hay_ant = s_hay_pre;
                 } else {
                     s_ini = s_n;
                 }
@@ -441,4 +625,60 @@ uint32_t rwm_atraso_ms(void)
 {
     if (!s_marca_hay) { return 0U; }
     return n_a_ms(s_n - s_marca);
+}
+
+/*
+ * LA ENTRADA BUENA: I Y Q, Y LA MAGNITUD SE SACA AQUI.
+ *
+ * La diferencia con pasar la envolvente ya hecha no es de comodidad. El
+ * detector de envolvente es NO LINEAL: por debajo de cierta relacion
+ * senal/ruido no pierde el ruido que le sobra, lo CONVIERTE en ruido de
+ * amplitud que ya no se puede quitar con ningun filtro posterior. Filtrar
+ * I y Q antes de la raiz cuadrada mete en la deteccion solo el ruido que
+ * cabe en RWM_IQ_HZ en vez de todo el del filtro de canal.
+ *
+ * No hace falta dividir por nada: lo que llega son SUMAS de bloque, y una
+ * escala constante le da igual a un detector que decide por la razon entre
+ * el pico y el suelo.
+ */
+void rwm_feed_iq(float i, float q)
+{
+    float di, dq, m, yi, yq;
+
+    /* 1. EL GIRO POR MUESTRA: z por el conjugado de la anterior. */
+    di = i * s_zi + q * s_zq;
+    dq = q * s_zi - i * s_zq;
+    s_zi = i; s_zq = q;
+    s_ai += RWM_GIRO_A * (di - s_ai);
+    s_aq += RWM_GIRO_A * (dq - s_aq);
+
+    /*
+     * 2. EL POLO, CENTRADO EN ESE GIRO. Y no se desgira la senal: se hace
+     *    girar el ESTADO del polo, que sale mas barato y es lo mismo. Un
+     *    paso bajo cuyo estado avanza multiplicado por el giro de la
+     *    portadora es un paso banda centrado en ella, y asi no hace falta
+     *    ningun fasor que vaya acumulando angulo -ni renormalizarlo, que es
+     *    lo que pedia la primera version-.
+     *
+     *    El modulo del giro se normaliza a uno porque el del acumulador es
+     *    POTENCIA: sin normalizar se metería en la ganancia del filtro y lo
+     *    volvería inestable con senal fuerte.
+     */
+    m = s_ai * s_ai + s_aq * s_aq;
+    if (m > 1.0e-30f) {
+        float g  = 1.0f / sqrtf(m);
+        float ri = s_ai * g;
+        float rq = s_aq * g;
+
+        yi = s_fi * ri - s_fq * rq;
+        yq = s_fi * rq + s_fq * ri;
+    } else {
+        /* Sin portadora que seguir, el polo se queda en continua. */
+        yi = s_fi; yq = s_fq;
+    }
+
+    /* 3. ESTRECHAR Y DETECTAR. */
+    s_fi = yi + s_iq_a * (i - yi);
+    s_fq = yq + s_iq_a * (q - yq);
+    rwm_feed(sqrtf(s_fi * s_fi + s_fq * s_fq));
 }

@@ -6221,3 +6221,213 @@ uint32_t spi_flash_bloques_n(const char name8[8], const char ext3[3])
     if (!spi_flash_fichero_tam(name8, ext3, &bytes)) { return 0UL; }
     return bytes / FLASH_SECTOR_SIZE;
 }
+
+/*
+ * ======================================================================
+ * LISTAR LOS .BIN DE LA CARPETA "Mod" - 09/12/2026
+ * ======================================================================
+ *
+ * Hasta aqui este fichero solo sabia mirar el DIRECTORIO RAIZ. Esto baja
+ * un nivel, que es lo unico que faltaba: una carpeta de FAT12 no es nada
+ * especial, son las mismas entradas de 32 bytes pero guardadas en el area
+ * de datos, encadenadas por la FAT como un fichero cualquiera. O sea que
+ * recorrerla es recorrer una cadena de clusters -lo que ya hacen
+ * spi_flash_read_file_by_name() y vol_lee_fichero()- y leer cada cluster
+ * como si fuera un trozo de raiz.
+ *
+ * NO SE DUPLICA NADA: los LBA salen de la misma geometria leida, el salto
+ * de cluster lo da fat12_del_chip() -dos bytes del chip, sin borrador de
+ * 4 kB de por medio- y la direccion de un cluster sale del mismo
+ * SECTOR_DE_CLUSTER() de siempre.
+ *
+ * SIN UN BYTE ESTATICO. El sector de 512 vive en la pila, igual que en
+ * spi_flash_dir_max_indice_n() y compañia, y la lista la pone quien llama.
+ *
+ * LAS DOS COTAS, que son lo que hace que esto no se cuelgue:
+ *
+ *   - la de la CADENA: un cluster vale si esta entre 2 y el ultimo que el
+ *     volumen tiene (2 + DATA_CLUSTER_COUNT), y ademas por debajo de
+ *     0xFF8, que es el fin de cadena del formato. Es la misma cota que
+ *     read_file_by_name_interno() explica largo y tendido;
+ *   - la de las VUELTAS: una FAT escrita a medias -o un disco que ya no es
+ *     el que se formateo- puede tener una cadena que se muerde la cola, y
+ *     entonces las dos cotas de arriba se cumplen SIEMPRE y el bucle no
+ *     sale nunca. Por eso se cuentan las vueltas y se para.
+ */
+
+/*
+ * EL TOPE DE CLUSTERS DE LA CARPETA.
+ *
+ * 64 clusters de carpeta son, con los clusters de 512 bytes de la radio,
+ * 1.024 entradas de directorio; con los de 4 kB, 8.192. Como de ahi solo
+ * se sacan SPI_MOD_TOPE ficheros -ocho-, pasar de 64 vueltas no es una
+ * carpeta grande: es una cadena que no acaba. Se corta y se devuelve lo
+ * que se llevara.
+ */
+#define MOD_CLUSTERS_TOPE  64UL
+
+/* El nombre 8.3 de la carpeta, tal como esta en el disco: ocho de nombre
+ * y tres de extension, rellenos de espacios. */
+static const char s_mod_83[11] = { 'M','O','D',' ',' ',' ',' ',' ',' ',' ',' ' };
+
+/* 1 si `c` es un cluster que este volumen tiene de verdad y no un fin de
+ * cadena. Las tres condiciones, en un sitio, porque se piden en tres. */
+static uint8_t mod_cluster_vale(uint32_t c)
+{
+    return (uint8_t)((c >= 2UL) && (c < 0x0FF8UL)
+                     && (c < (2UL + DATA_CLUSTER_COUNT)));
+}
+
+/*
+ * El primer cluster de la carpeta "MOD" de la raiz. 0 si no esta.
+ *
+ * Mira la raiz ENTERA, no su primer sector: ver ROOT_DIR_SECTORS. Y exige
+ * el bit de carpeta (0x10), porque un fichero llamado MOD sin extension es
+ * legal y no es lo que se busca.
+ */
+static uint16_t mod_carpeta_busca(void)
+{
+    uint8_t  sector[ROOT_DIR_SECTOR_BYTES];
+    uint32_t i, sec;
+    uint32_t nsec = ROOT_DIR_SECTORS;
+
+    for (sec = 0UL; sec < nsec; sec++) {
+        spi_flash_read((ROOT_DIR_LBA + sec) * ROOT_DIR_SECTOR_BYTES,
+                       sector, sizeof sector);
+        for (i = 0UL; i < (sizeof(sector) / 32U); i++) {
+            const uint8_t *e = &sector[i * 32U];
+            uint8_t j, ok = 1U;
+
+            if (e[0] == 0x00U) { return 0U; }            /* fin del directorio */
+            if (e[0] == 0xE5U || e[0] == 0xFFU) { continue; }   /* borrada */
+            if ((e[11] & 0x0FU) == 0x0FU) { continue; }  /* trozo de nombre largo */
+            if ((e[11] & 0x08U) != 0U) { continue; }     /* etiqueta de volumen */
+            if ((e[11] & 0x10U) == 0U) { continue; }     /* no es carpeta */
+            for (j = 0U; j < 11U; j++) {
+                if (e[j] != (uint8_t)s_mod_83[j]) { ok = 0U; break; }
+            }
+            if (!ok) { continue; }
+            return (uint16_t)(e[26] | ((uint16_t)e[27] << 8));
+        }
+    }
+    return 0U;
+}
+
+/*
+ * Una entrada de 32 bytes, ¿es un fichero .BIN que haya que listar?
+ *
+ * Devuelve 1 si si, 0 si hay que saltarsela. El fin de directorio lo mira
+ * el que llama, porque ahi no se salta: se para.
+ */
+static uint8_t mod_entrada_vale(const uint8_t *e)
+{
+    if (e[0] == 0xE5U || e[0] == 0xFFU) { return 0U; }  /* borrada */
+    /* El nombre largo PRIMERO, antes que ningun otro atributo: 0x0F son
+     * los cuatro bits de abajo puestos a la vez, asi que una entrada de
+     * esas tambien parece de solo lectura, oculta, de sistema y etiqueta.
+     * Mirarla por cualquiera de esos cuatro antes que por el 0x0F es como
+     * se cuelan a la pantalla los trozos de UTF-16. */
+    if ((e[11] & 0x0FU) == 0x0FU) { return 0U; }
+    if ((e[11] & 0x08U) != 0U) { return 0U; }           /* etiqueta de volumen */
+    if ((e[11] & 0x10U) != 0U) { return 0U; }           /* carpeta: ahi caen . y .. */
+    /* Y "." y ".." tambien por el nombre. El bit de arriba ya los deja
+     * fuera, pero un disco que viene de quien sea puede traerlos sin el, y
+     * un renglon que ponga un punto no lo entiende nadie. */
+    if (e[0] == (uint8_t)'.') { return 0U; }
+    /* La extension, que es de lo que va todo esto. En mayusculas, que es
+     * como el 8.3 guarda los nombres en el disco. */
+    if (e[8] != (uint8_t)'B' || e[9] != (uint8_t)'I' || e[10] != (uint8_t)'N') {
+        return 0U;
+    }
+    return 1U;
+}
+
+uint8_t spi_flash_mod_lista(spi_mod_t *lista, uint8_t tope,
+                            uint8_t *hay_carpeta)
+{
+    uint8_t  sector[ROOT_DIR_SECTOR_BYTES];
+    uint32_t cl, vueltas = 0UL;
+    uint8_t  n = 0U;
+
+    if (hay_carpeta) { *hay_carpeta = 0U; }
+    if (lista == (spi_mod_t *)0 || tope == 0U) { return 0U; }
+    /* `lectura` y no la otra: esto solo lee, y un volumen que el driver no
+     * sabe ESCRIBIR se lee igual de bien. Ver spi_flash_spc(). */
+    if (!spi_flash_geometria_lectura((uint32_t *)0, (uint32_t *)0,
+                                     (uint32_t *)0, (uint32_t *)0)) {
+        return 0U;
+    }
+
+    cl = (uint32_t)mod_carpeta_busca();
+    if (cl == 0UL) { return 0U; }      /* no hay carpeta Mod */
+    if (hay_carpeta) { *hay_carpeta = 1U; }
+
+    while (mod_cluster_vale(cl) && (vueltas < MOD_CLUSTERS_TOPE)) {
+        uint32_t base = SECTOR_DE_CLUSTER(cl);
+        uint8_t  s;
+
+        for (s = 0U; s < geo()->spc; s++) {
+            uint32_t i;
+
+            spi_flash_read((base + (uint32_t)s) * ROOT_DIR_SECTOR_BYTES,
+                           sector, sizeof sector);
+            for (i = 0UL; i < (sizeof(sector) / 32U); i++) {
+                const uint8_t *e = &sector[i * 32U];
+                uint8_t j;
+
+                if (e[0] == 0x00U) { return n; }   /* fin del directorio */
+                if (!mod_entrada_vale(e)) { continue; }
+
+                for (j = 0U; j < 11U; j++) { lista[n].nombre[j] = (char)e[j]; }
+                lista[n].nombre[11] = '\0';
+                lista[n].cluster = (uint16_t)(e[26] | ((uint16_t)e[27] << 8));
+                lista[n].tam = (uint32_t)e[28] | ((uint32_t)e[29] << 8)
+                             | ((uint32_t)e[30] << 16) | ((uint32_t)e[31] << 24);
+                n++;
+                if (n >= tope) { return n; }       /* el tope, sin desbordar */
+            }
+        }
+        vueltas++;
+        cl = (uint32_t)fat12_del_chip((uint16_t)cl);
+    }
+    return n;
+}
+
+uint32_t spi_flash_mod_lee(uint16_t primero, uint32_t tam,
+                           uint8_t *buf, uint32_t buf_max)
+{
+    uint32_t cl = (uint32_t)primero;
+    uint32_t restan, hechos = 0UL, vueltas = 0UL;
+
+    if (buf == (uint8_t *)0 || buf_max == 0UL || tam == 0UL) { return 0UL; }
+    if (!spi_flash_geometria_lectura((uint32_t *)0, (uint32_t *)0,
+                                     (uint32_t *)0, (uint32_t *)0)) {
+        return 0UL;
+    }
+
+    /* Lo que de verdad se va a leer: lo que mida el fichero, recortado a
+     * lo que quepa. Asi un .BIN mas grande que el buffer deja el buffer
+     * lleno en vez de pisar lo que haya detras. */
+    restan = (tam < buf_max) ? tam : buf_max;
+
+    /*
+     * La cota de vueltas aqui es 2 + DATA_CLUSTER_COUNT, que es el numero
+     * de clusters que el volumen TIENE: ninguna cadena sana visita mas, y
+     * una que se muerde la cola se corta ahi. `restan` ya baja en cada
+     * vuelta y por si solo acabaria el bucle, pero depende de que
+     * CLUSTER_BYTES no sea cero, y eso lo decide el sector de arranque que
+     * escribio otro. Dos cotas independientes cuestan tres instrucciones.
+     */
+    while ((restan > 0UL) && mod_cluster_vale(cl)
+           && (vueltas < (2UL + DATA_CLUSTER_COUNT))) {
+        uint32_t trozo = (restan < CLUSTER_BYTES) ? restan : CLUSTER_BYTES;
+
+        spi_flash_read(SECTOR_DE_CLUSTER(cl) * ROOT_DIR_SECTOR_BYTES,
+                       buf + hechos, trozo);
+        hechos += trozo;
+        restan -= trozo;
+        vueltas++;
+        cl = (uint32_t)fat12_del_chip((uint16_t)cl);
+    }
+    return hechos;
+}

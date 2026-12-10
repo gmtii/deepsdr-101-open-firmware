@@ -778,6 +778,37 @@ agc_profile_t demod_am_get_agc_profile(void);
  * alrededor del umbral, ver SQUELCH_HYSTERESIS_DB en demod_am.c. Asi una
  * señal que se quede justo en el umbral no castañetea abriendo y cerrando
  * en cada bloque.
+ *
+ * ======================================================================
+ * *** Y DESDE EL 07/12/2026 EL UMBRAL CUENTA DESDE EL SUELO DE RUIDO ***
+ * ======================================================================
+ *
+ * EL MANDO NO CAMBIA: el mismo nombre -Silenciador / Squelch-, los mismos
+ * dB, el mismo paso de 2 dB y el mismo rango de -10 a 60 que fijan
+ * SQUELCH_DB_FLOOR y SQUELCH_DB_CEIL en main.c, y el mismo "apagado" en
+ * su suelo. Lo que cambia es A QUE SE REFIERE el numero.
+ *
+ * ANTES eran cuentas del convertidor y nada mas: 40 dB querian decir "una
+ * media de 100 cuentas de |I+jQ| en el canal", hubiera el ruido que
+ * hubiera. Eso vale mientras el suelo de ruido sea siempre el mismo, y
+ * dejo de valer el dia que el dial paso de 180 MHz: por el tercer
+ * armonico del oscilador el canal entero llega unos 30 dB mas abajo, asi
+ * que el ajuste que abre bien en 2 metros no abre NUNCA en 70 cm aunque
+ * la portadora se vea en la cascada.
+ *
+ * AHORA el firmware mide el suelo de ruido del canal y, cuando ese suelo
+ * esta por debajo de la referencia de calibracion, sube el canal entero
+ * hasta ella antes de comparar. O sea que el numero del mando es cuanto
+ * tiene que sobresalir una emisora DEL RUIDO QUE HAY AHI: el mismo ajuste
+ * vale en 7 MHz, en 145 y en 439 sin tocarlo. Donde el suelo de ruido
+ * esta en la referencia o por encima -onda corta, 2 metros- no hay
+ * correccion ninguna y el silenciador abre y cierra donde abria y cerraba
+ * antes, bit a bit.
+ *
+ * El razonamiento entero, las dos garantias que lo hacen entregable, como
+ * se mide el suelo sin que un repetidor abierto se lo lleve consigo y
+ * como se recalibra la referencia estan en el bloque de SQL_SUELO_REF_MAG
+ * en demod_am.c. Lo mide sim/sql_relativo.c.
  */
 
 /* Sets the squelch threshold in dB - see the block comment above for
@@ -796,6 +827,21 @@ float demod_am_get_squelch_db(void);
  * suelo de ruido, que es justo lo que hay que ver para poner el umbral
  * con algun criterio. */
 float demod_am_get_squelch_level_db(void);
+
+/*
+ * El SUELO DE RUIDO que el silenciador esta midiendo en el canal, en las
+ * mismas unidades de dB que la lectura de arriba y que el umbral, y la
+ * FORMA del canal -la razon que decide si lo que hay es ruido (0,785) o
+ * una portadora (1,0)-.
+ *
+ * No los usa la radio: son los dos aparatos de medida de las dos
+ * constantes que se ajustan a ojo, SQL_SUELO_REF_MAG y la ventana de
+ * SQL_FORMA_MIN/MAX. Para recalibrar la referencia basta con mirar el
+ * primero en una frecuencia vacia de 2 metros; esta explicado donde se
+ * declara la constante.
+ */
+float demod_am_get_sql_suelo_db(void);
+float demod_am_get_sql_forma(void);
 
 /*
  * LA POTENCIA DEL CANAL EN dB, PARA EL BARRIDO DE MEMORIAS - 26/10/2026.

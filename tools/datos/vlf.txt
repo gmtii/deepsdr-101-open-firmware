@@ -1,0 +1,49 @@
+# EMISORAS DE VLF, 1 a 50 kHz - 07/12/2026
+#
+# POR QUE ESTE FICHERO EXISTE, Y POR QUE ES NUESTRO Y NO DE EiBi.
+#
+# EiBi trae utilitarias, pero por debajo de 16 kHz no trae nada y entre 16
+# y 50 kHz trae solo una parte: en la tanda de hoy son 51 renglones y la
+# mas baja esta en 16,3 kHz. Las balizas de VLF que de verdad se oyen con
+# una antena de hilo -las de la marina y las de navegacion- no estan.
+#
+# Y NO SE METEN EN eibi.txt. Ese fichero se reemplaza entero dos veces al
+# año, al cambiar de temporada, y cualquier cosa escrita dentro se pierde
+# en el primer cambio sin que nadie se entere. Este va aparte y sobrevive.
+#
+# EL FORMATO ES EL DE EiBi, por columnas, para que lo lea lee_eibi() sin
+# una linea de codigo nuevo:
+#
+#   0..13   kHz           14..22  horario UTC     24..29  dias
+#   30..33  pais ITU      34..56  estacion        57..62  idioma/modo
+#
+# QUE ES Y QUE NO ES. Estas son balizas que emiten de forma continua o casi,
+# y por eso van con horario 0000-2400. Lo que dice la lista es "aqui esta
+# este transmisor", no "esto es lo que estas oyendo": vale lo mismo que
+# dice emisoras.h para el resto de la lista.
+#
+# SAQ Grimeton es la excepcion y se deja a proposito: emite dos o tres
+# veces al año, en fechas señaladas. Sale rotulada igual, y es mejor que
+# salga -quien sintonice 17,2 kHz quiere saber que ahi esta SAQ aunque hoy
+# calle- que no que no salga nunca.
+#
+11.905        0000-2400       RUS RSDN-20 Alpha                
+12.649        0000-2400       RUS RSDN-20 Alpha                
+14.881        0000-2400       RUS RSDN-20 Alpha                
+17.2          0000-2400       S   SAQ Grimeton                 
+18.3          0000-2400       F   HWU Rosnay                   
+19.1          0000-2400       F   HWU Rosnay                   
+19.8          0000-2400       AUS NWC North West Cape          
+20.27         0000-2400       I   ICV Tavolara                 
+20.9          0000-2400       F   FTA Sainte Assise            
+21.4          0000-2400       HWA NPM Pearl Harbor             
+21.75         0000-2400       F   HWU Rosnay                   
+22.1          0000-2400       G   GQD Skelton                  
+22.2          0000-2400       J   JJI Ebino                    
+22.6          0000-2400       F   HWU Rosnay                   
+23.4          0000-2400       D   DHO38 Rhauderfehn            
+24.0          0000-2400       USA NAA Cutler                   
+24.8          0000-2400       USA NLK Jim Creek                
+25.2          0000-2400       USA NML La Moure                 
+26.7          0000-2400       TUR TBB Bafa                     
+45.9          0000-2400       I   NSC Niscemi                  

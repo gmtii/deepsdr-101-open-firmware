@@ -44,12 +44,24 @@
 #include "gfx2.h"
 #include "palette.h"
 #include "font_ui_14.h"
+#include "font_ui_18b.h"
 #include "mapa.h"
 #include "mapa_eti.h"
 #include "dxcc.h"
 #include "idioma.h"
 #include <stdio.h>
 #include <string.h>
+
+/*
+ * La ficha pinta la bandera grande desde el 05/12/2026, asi que entra
+ * bandera.c, y con el zona_alta.c que lee BD.BIN de la flash serie. Aqui
+ * no hay flash: este banco NO carga ningun BD.BIN, con lo que
+ * bandera_hay() dice que no y la ficha se mide SIN bandera. Eso es a
+ * proposito: es el caso de una radio sin fichero cargado, que es el que
+ * tiene que seguir cabiendo. Las banderas tienen su propio banco
+ * (sim/banderas.c), que si carga el fichero y mira pixel a pixel.
+ */
+uint32_t spi_flash_capacidad(void) { return 2U * 1024U * 1024U; }
 #include <stdlib.h>
 
 const palette_t *g_pal = &k_pal_oscura;
@@ -1048,6 +1060,54 @@ int main(void)
             (void)peor_txt;
             exige(hueco > 0 && peor <= hueco,
                   "el nombre mas largo de la tabla cabe en la ficha");
+
+            /* ------------------------------------------------------ */
+            /*
+             * 13) Y QUE LOS TRES RENGLONES QUEPAN DE VERDAD - 05/12/2026.
+             *
+             * La prueba de arriba mide la cadena ENTERA contra el hueco, y
+             * desde que la ficha tiene tres renglones eso es una cota
+             * generosa: lo que se pinta son los trozos. Esta mira lo que
+             * se pinta, cada uno con SU tipografia -el primero en
+             * font_ui_18b, que es mas ancha-, y con el peor caso de la
+             * tabla entera, que es el que acaba de salir.
+             *
+             * Si algun dia el corte se queda sin separadores donde cortar,
+             * esto es lo que lo dice: el renglon largo no cabra.
+             */
+            {
+                const char *l2 = "", *l3 = "";
+                int16_t w1, w2, w3;
+
+                snprintf(buf, sizeof buf, "%s", peor_buf);
+                mapa_eti_ficha_parte_dbg(buf, hueco, &l2, &l3);
+                w1 = gfx2_text_w(buf, &font_ui_18b);
+                w2 = gfx2_text_w(l2,  &font_ui_14);
+                w3 = gfx2_text_w(l3,  &font_ui_14);
+                printf("     partido:  [%s] %d px\n", buf, (int)w1);
+                printf("               [%s] %d px\n", l2, (int)w2);
+                printf("               [%s] %d px\n", l3, (int)w3);
+                exige(w1 <= hueco, "quien es cabe en el primer renglon");
+                exige(w2 <= hueco, "y lo demas cabe en el segundo");
+                exige(w3 <= hueco, "y lo que sobra en el tercero");
+                exige(l2[0] != '\0',
+                      "el corte encuentra por donde partir");
+
+                /*
+                 * Y EL TERCER RENGLON, FORZADO. Con el hueco de verdad el
+                 * peor caso cabe en dos, que es lo que se quiere; pero el
+                 * tercero tiene que funcionar cuando haga falta -un mapa
+                 * mas estrecho-, y un camino que no se prueba nunca es un
+                 * camino que no funciona.
+                 */
+                snprintf(buf, sizeof buf, "%s", peor_buf);
+                mapa_eti_ficha_parte_dbg(buf, 200, &l2, &l3);
+                printf("     a 200 px: [%s] / [%s]\n", l2, l3);
+                exige(gfx2_text_w(l2, &font_ui_14) <= 200,
+                      "estrecho, el segundo renglon se corta donde cabe");
+                exige(l3[0] != '\0',
+                      "y lo que sobra baja al tercero");
+            }
         }
     }
 

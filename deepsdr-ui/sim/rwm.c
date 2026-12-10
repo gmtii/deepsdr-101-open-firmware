@@ -25,7 +25,26 @@
  *   3. ¿lee el DUT1, con signo?
  *   4. ¿se calla con ruido solo? Un borde de minuto inventado pondria el
  *      reloj mal y con cara de estar bien, que es lo peor que puede pasar.
- *   5. ¿hasta cuanto ruido aguanta?
+ *   5. ¿hasta cuanto ruido aguanta, CADA TREN POR SEPARADO? El rapido es el
+ *      que manda: sus pulsos son de 20 ms, y es el que decide donde puede
+ *      estar el polo de la envolvente.
+ *   6. ¿engancha cayendo a mitad de ciclo, detras de la portadora y del
+ *      Morse? Que es como se usa de verdad.
+ *
+ * EL BARRIDO DEL POLO -RWM_LPF_HZ-, ocho semillas por casilla, midiendo
+ * hasta que sigma engancha cada tren con su borde de minuto:
+ *
+ *       polo      1 Hz        10 Hz
+ *       10 Hz     0,70        0,10     <- se come los pulsos de 20 ms
+ *       20 Hz     0,50        0,30
+ *       30 Hz     0,50        0,50     <- los dos a la vez
+ *       50 Hz     0,40        0,50
+ *       80 Hz     0,30        0,40
+ *      200 Hz     0,20        0,20     <- casi como no filtrar
+ *
+ * Por eso el polo esta en 30 Hz y no en un numero bonito. Y por eso la
+ * prueba 8 existe: con solo la del tren lento, un polo de 10 Hz habria
+ * parecido el mejor de todos.
  */
 #include "hora_rwm.h"
 #include <stdio.h>
@@ -119,6 +138,15 @@ static void tren_1hz(int antes, int segundos, int dut1)
                  || (dut1 < 0 && s >= 9 && s <= 8 - dut1);
         seg_1hz(0, doble);
     }
+}
+
+/* Lo mismo que tren_1hz() pero con el tren rapido. */
+static void tren_10hz(int antes, int segundos)
+{
+    int s;
+    for (s = 0; s < antes; s++) { seg_10hz(0); }
+    seg_10hz(1);
+    for (s = 0; s < segundos; s++) { seg_10hz(0); }
 }
 
 int main(void)
@@ -241,7 +269,160 @@ int main(void)
         }
         if (tope < 0.0) { printf("    -> no aguanta ni sin ruido\n"); }
         else { printf("    -> aguanta hasta sigma %.2f\n", tope); }
-        comprueba(tope >= 0.10, "aguanta al menos sigma 0,10");
+        comprueba(tope >= 0.30, "el tren de 1 Hz aguanta al menos sigma 0,30");
+    }
+
+    /*
+     * 8. Y EL TREN RAPIDO, QUE ES EL QUE MANDA.
+     *
+     * Sus pulsos duran 20 ms: son los que se come un polo demasiado bajo, y
+     * son los unicos que lo notan. Sin esta prueba el banco deja pasar un
+     * filtro que mejora el tren lento y mata el rapido -medido: con el polo
+     * en 10 Hz el lento aguanta sigma 0,70 y el rapido se cae en 0,20-.
+     */
+    printf("\n8. hasta cuanto ruido aguanta el tren de 10 Hz\n");
+    {
+        static const double k_sig[] = { 0.00, 0.05, 0.10, 0.20, 0.30, 0.50 };
+        unsigned i;
+        double tope = -1.0;
+        for (i = 0U; i < sizeof k_sig / sizeof k_sig[0]; i++) {
+            int bien;
+            rwm_init((float)FS);
+            g_sigma = k_sig[i];
+            emite(0, 1000.0);
+            tren_10hz(4, 10);
+            rwm_info(&in);
+            bien = (in.estado == (uint8_t)RWM_10HZ) && in.marca_hay
+                   && (in.segundo >= 9U && in.segundo <= 11U);
+            printf("    sigma %.2f -> estado %u, segundo %u, marca %u   %s\n",
+                   k_sig[i], in.estado, (unsigned)in.segundo, in.marca_hay,
+                   bien ? "" : "<- se cae");
+            if (bien) { tope = k_sig[i]; }
+        }
+        if (tope < 0.0) { printf("    -> no aguanta ni sin ruido\n"); }
+        else { printf("    -> aguanta hasta sigma %.2f\n", tope); }
+        comprueba(tope >= 0.30, "el tren de 10 Hz aguanta al menos sigma 0,30");
+    }
+
+    /*
+     * 9. EL CICLO ENTERO Y EN ORDEN, que es como llega por antena: nadie
+     * sintoniza justo cuando empieza un tren.
+     *
+     * Media hora de RWM es portadora quieta, un minuto de silencio, un
+     * minuto de identificacion en Morse y DESPUES los dos trenes. Lo que se
+     * comprueba aqui es que llegar detras de todo eso no deja al
+     * decodificador atascado: la portadora larga y las rayas del Morse
+     * tienen que romper la racha y dejarla limpia, no envenenarla.
+     *
+     * Se emite comprimido -la portadora de ocho minutos no hace falta
+     * entera- pero en el mismo orden y con las mismas duraciones de pulso.
+     */
+    printf("\n9. cayendo a mitad de ciclo: portadora, Morse y luego el tren\n");
+    {
+        static const double k_sig[] = { 0.00, 0.20, 0.30 };
+        unsigned i;
+        for (i = 0U; i < sizeof k_sig / sizeof k_sig[0]; i++) {
+            char que[72];
+            int k;
+
+            rwm_init((float)FS);
+            g_sigma = k_sig[i];
+            emite(1, 8000.0);                 /* portadora quieta */
+            emite(0, 2000.0);                 /* el minuto callado */
+            for (k = 0; k < 10; k++) {        /* la identificacion en Morse */
+                emite(1, 60.0);  emite(0, 60.0);     /* punto */
+                emite(1, 180.0); emite(0, 60.0);     /* raya */
+                emite(1, 60.0);  emite(0, 420.0);    /* punto y letra */
+            }
+            tren_1hz(6, 20, 0);
+            rwm_info(&in);
+            printf("    sigma %.2f -> estado %u, segundo %u, marca %u   %s\n",
+                   k_sig[i], in.estado, (unsigned)in.segundo, in.marca_hay,
+                   (in.estado == (uint8_t)RWM_1HZ && in.marca_hay)
+                       ? "" : "<- se cae");
+            snprintf(que, sizeof que,
+                     "con sigma %.2f engancha detras del Morse", k_sig[i]);
+            comprueba(in.estado == (uint8_t)RWM_1HZ && in.marca_hay
+                      && in.segundo >= 18U && in.segundo <= 22U, que);
+        }
+    }
+
+    /*
+     * 10. EL HUECO QUE LA NORMA METE ANTES DEL BORDE DE MINUTO.
+     *
+     * UIT-R TF.2487-0, tabla 23 y su nota al pie: los trenes acaban en
+     * :19:55 y :29:55, y ademas se saltan los segundos 56 a 59 de los
+     * minutos 9, 14, 19, 24, 29, 39, 44, 49, 54 y 59. O sea que justo antes
+     * del borde de minuto hay CINCO SEGUNDOS SIN UN SOLO PULSO, y es a
+     * proposito.
+     *
+     * Con RWM_OLVIDO_MS en 3.000 el ritmo se perdia en ese hueco y
+     * marca_minuto() -que con razon exige ritmo- RECHAZABA el borde: se
+     * caia precisamente en los minutos en los que la emisora lo marca, que
+     * son los que valen para poner el reloj. Esta prueba es la que lo
+     * sujeta.
+     */
+    printf("\n10. el hueco de cinco segundos que la norma mete antes del borde\n");
+    {
+        static const double k_sig[] = { 0.00, 0.20 };
+        unsigned i;
+
+        for (i = 0U; i < sizeof k_sig / sizeof k_sig[0]; i++) {
+            char que[72];
+            int s;
+
+            rwm_init((float)FS);
+            g_sigma = k_sig[i];
+            emite(0, 1000.0);
+            for (s = 0; s < 8; s++) { seg_1hz(0, 0); }  /* el compas */
+            emite(0, 5000.0);                           /* el hueco */
+            seg_1hz(1, 0);                              /* y el borde */
+            for (s = 0; s < 5; s++) { seg_1hz(0, 0); }
+            rwm_info(&in);
+            printf("    sigma %.2f -> estado %u, marca %u, hace %u ms\n",
+                   k_sig[i], in.estado, in.marca_hay,
+                   (unsigned)in.marca_hace_ms);
+            snprintf(que, sizeof que,
+                     "con sigma %.2f coge el borde detras del hueco", k_sig[i]);
+            comprueba(in.marca_hay == 1U, que);
+        }
+    }
+
+    /*
+     * 11. UN PULSO LARGO QUE NO TOCA NO ES UN BORDE DE MINUTO.
+     *
+     * Pedido por el usuario que reporto RWM: abrir una ventana para el
+     * borde y despreciar lo de fuera. Un pulso de medio segundo a mitad de
+     * minuto -dos pulsos pegados por una interferencia, o un trozo de la
+     * emisora de al lado- movia el reloj casi un minuto entero.
+     *
+     * Se emite el borde de verdad, se cuentan unos segundos y se mete un
+     * pulso de 500 ms en el segundo 20. El borde que vale es el primero.
+     */
+    printf("\n11. un pulso largo a mitad de minuto no mueve el borde\n");
+    {
+        int s;
+        uint32_t hace_antes;
+
+        rwm_init((float)FS);
+        g_sigma = 0.0;
+        emite(0, 1000.0);
+        for (s = 0; s < 6; s++) { seg_1hz(0, 0); }
+        seg_1hz(1, 0);                       /* el borde bueno */
+        for (s = 0; s < 19; s++) { seg_1hz(0, 0); }
+        rwm_info(&in);
+        hace_antes = in.marca_hace_ms;
+        printf("    borde bueno, hace %u ms, segundo %u\n",
+               (unsigned)hace_antes, (unsigned)in.segundo);
+
+        emite(1, 500.0);                     /* el intruso */
+        emite(0, 500.0);
+        for (s = 0; s < 3; s++) { seg_1hz(0, 0); }
+        rwm_info(&in);
+        printf("    tras el intruso, hace %u ms, segundo %u\n",
+               (unsigned)in.marca_hace_ms, (unsigned)in.segundo);
+        comprueba(in.marca_hace_ms > hace_antes,
+                  "el intruso NO se lleva el borde de minuto");
     }
 
     printf("\n  %s\n", fallos ? "HAY FALLOS" : "TODO CORRECTO (0 fallos)");

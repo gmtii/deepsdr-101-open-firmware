@@ -555,6 +555,9 @@ TAPON32(wefax_activo,       wefax_process)
 TAPON16(wspr_modo_activo,   wspr_modo_mete)
 
 uint8_t cw_get_enabled(void) { return 0U; }
+/* Las dos posiciones del CW, las dos apagadas: aqui no se mide el CW, se
+ * mide lo que cuesta el camino sin el. Esta para que enlace. */
+uint8_t cw_get_mode(void) { return 0U; }
 void    cw_init(void) { }
 void    cw_process(const float *a, uint32_t n) { (void)a; (void)n; }
 void    cw_set_pitch_hz(float hz) { (void)hz; }

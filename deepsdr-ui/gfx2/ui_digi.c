@@ -172,6 +172,9 @@ static int16_t chip_x(const ui_digi_state_t *st)
 
 /* --- la cabecera: boton a la izquierda, chapa a la derecha ---------------- */
 
+
+static int16_t btn1_w(const ui_digi_state_t *st);
+
 /* Un boton de la cabecera. Los dos se pintan igual y solo cambian donde
  * empiezan y que rotulo llevan, asi que se dibujan con la misma funcion:
  * dos copias del mismo rectangulo redondeado es como se acaba con uno de
@@ -197,7 +200,7 @@ static void pinta_boton2(gfx2_surf_t *s, const ui_digi_state_t *st)
 
 static void pinta_boton(gfx2_surf_t *s, const ui_digi_state_t *st)
 {
-    pinta_uno(s, st, UDG_BTN_X, UDG_BTN_W, st->btn, st->btn_press);
+    pinta_uno(s, st, UDG_BTN_X, btn1_w(st), st->btn, st->btn_press);
 }
 
 /*
@@ -316,6 +319,46 @@ static void pinta_chip(gfx2_surf_t *s, const ui_digi_state_t *st)
  * el aire de los lados; por debajo de eso esta disposicion no vale y hay
  * que estrechar un boton, no recortar un numero. */
 _Static_assert(UDG_D2_BAR_W >= 200, "la barra de la derecha se ha quedado sin sitio");
+
+/*
+ * EL ANCHO DEL PRIMER BOTON: el que pida quien llama, o los 104 de
+ * siempre. Ver btn_w en ui_digi.h.
+ *
+ * Se RECORTA a donde empieza lo siguiente de la fila, que no es lo mismo
+ * en las dos disposiciones: con la barra a la izquierda, lo siguiente es
+ * la barra (UDG_BAR_X); con la barra a la derecha, el tercer boton. Asi
+ * un ancho de mas no se come nada en silencio: se queda en lo que cabe.
+ */
+static int16_t btn1_w(const ui_digi_state_t *st)
+{
+    /*
+     * DONDE EMPIEZA LO SIGUIENTE QUE DE VERDAD HAY EN LA FILA, que no es
+     * lo mismo que el siguiente HUECO: en un panel sin segundo, tercero,
+     * cuarto ni quinto boton, lo siguiente es la barra, y entre medias no
+     * hay nada que pisar.
+     *
+     * Por eso se mira st->btnN y no solo las constantes. La version
+     * anterior topaba siempre en UDG_BAR_X y dejaba el boton en 104
+     * aunque tuviera media fila libre delante.
+     */
+    int16_t sig;
+
+    if (st->btn_w <= 0) { return (int16_t)UDG_BTN_W; }
+
+    if (st->barra_dcha) {
+        sig = st->btn3 ? (int16_t)UDG_D2_BTN3_X
+            : st->btn4 ? (int16_t)UDG_D2_BTN4_X
+            : st->btn5 ? (int16_t)UDG_D2_BTN5_X
+                       : (int16_t)UDG_D2_BAR_X;
+    } else {
+        /* Con la barra a la izquierda da igual si hay segundo boton: la
+         * barra empieza donde empezaria el (UDG_BAR_X es UDG_BTN2_X), asi
+         * que lo siguiente esta siempre en el mismo sitio. */
+        sig = (int16_t)UDG_BTN2_X;
+    }
+    sig = (int16_t)(sig - UDG_BTN_X - UDG_BTN2_GAP);
+    return (st->btn_w > sig) ? sig : st->btn_w;
+}
 
 /* El ancho que pide quien llama, o el de siempre. */
 static int16_t bar_w(const ui_digi_state_t *st)
@@ -708,22 +751,39 @@ static void cabecera(gfx2_surf_t *s, const ui_digi_state_t *st)
  * digitos). Con eso, repartir asi deja aire entre todos y llena el ancho:
  *
  *    8        Hora      05:17
- *  110        Hz        0263
- *  210        dB        +12
- *  290        DT        +0,3
- *  380        Mensaje   CQ DX DL5AN JN49
- * -660        km        3209   (negativo = pegado a la derecha)
- * -792        Pais      Alemania
+ *   70        Hz        0263
+ *  130        dB        +12
+ *  210        DT        +0,3
+ *  300        Mensaje   CQ DX DL5AN JN49
+ * -630        km        3209   (negativo = pegado a la derecha)
+ * -792        Pais      Alemania [bandera]
  *
  * El primer reparto -8/110/200/290- cuadraba, pero dejaba 274 px de hueco
  * entre el mensaje y los kilometros: se cuadro la tabla y se movio el hueco
- * de sitio en vez de repartirlo. Estos numeros lo abren entre TODAS las
- * columnas, que es lo que se habia pedido ("algo mas espaciados").
+ * de sitio en vez de repartirlo. El segundo -8/110/210/290/380/-660/-792-
+ * lo abrio entre TODAS las columnas, que es lo que se habia pedido
+ * ("algo mas espaciados").
+ *
+ * ESTE ES EL TERCERO - 05/12/2026, y lo pidio el usuario: hacer espacio
+ * reduciendo un poco el ancho de las columnas de hora y de frecuencia. El
+ * espacio era para la BANDERA, que se lleva 28 px del final de la columna
+ * del pais (ver UDG_BAN_HUECO). Lo que se midio con gfx2_text_w() y
+ * font_ui_14b:
+ *
+ *   hora  "23:59" 41 px   ->  columna de  62 (8..70)
+ *   Hz    "0263"  36 px   ->  columna de  60 (70..130)
+ *   dB    "+12"   29 px   ->  columna de  80 (130..210)
+ *   DT    "+0,3"  34 px   ->  columna de  90 (210..300)
+ *
+ * Las cuatro siguen sobradas, y lo que se recorto se fue entero al mensaje
+ * y al pais. El nombre de pais mas ancho, "Nueva Zelanda", mide 115 px:
+ * termina en 764 -donde empieza la bandera- y empieza en 649, o sea 19 px
+ * por detras de donde acaban los kilometros. No se tocan.
  *
  * Si algun dia se anade un campo hay que volver a MEDIR, no estimar: este
  * reparto sale de los anchos de verdad de font_ui_14b.
  */
-const int16_t ui_digi_cols_ft8[UI_DIGI_COLS_FT8_N] = { 8, 110, 210, 290, 380, -660, -792 };
+const int16_t ui_digi_cols_ft8[UI_DIGI_COLS_FT8_N] = { 8, 70, 130, 210, 300, -630, -792 };
 
 /*
  * HFDL: quien es el avion, su vuelo, donde esta, que hizo y cuantas veces.
@@ -905,8 +965,17 @@ static int16_t limite(const ui_digi_state_t *st, uint8_t k)
 
 /* Pinta un renglon con campos separados por tabulador, cada uno en su
  * columna. Sin columnas, el renglon entero desde el margen. */
+/*
+ * "Deja el hueco de la bandera pero no pintes ninguna". Es para el renglon
+ * de TITULOS: sin esto, "Pais" acaba pegado al borde y los nombres de
+ * debajo acaban `bandera_w` px mas a la izquierda, o sea un titulo que no
+ * esta encima de su columna.
+ */
+#define UDG_PAIS_HUECO 0xFEU
+
 static void renglon(gfx2_surf_t *s, const ui_digi_state_t *st,
-                    const char *txt, int16_t y, gfx2_rgba_t tinta)
+                    const char *txt, int16_t y, gfx2_rgba_t tinta,
+                    uint8_t pais)
 {
     uint8_t k = 0U;
     const char *p = txt;
@@ -947,7 +1016,42 @@ static void renglon(gfx2_surf_t *s, const ui_digi_state_t *st,
         if (*p == '\t') { p++; }
 
         if (n > 0U) {
-            if (x < 0) {
+            /*
+             * LA COLUMNA DEL PAIS: NOMBRE Y DETRAS LA BANDERA - 05/12/2026,
+             * pedido por el usuario ("primero el nombre del pais y luego la
+             * bandera, si esta todo alineado a la derecha").
+             *
+             * El orden del DIBUJO es el contrario del de la lectura: la
+             * bandera se pega al borde y el nombre termina donde ella
+             * empieza. Asi los nombres acaban todos en la misma x aunque
+             * midan distinto, que es lo que hace que la columna se lea como
+             * columna.
+             *
+             * Sin bandera que pintar -sin BD.BIN, o un prefijo que no esta
+             * en la tabla- el hueco NO se reserva y el nombre va pegado al
+             * borde como cualquier otra columna de la derecha: una columna
+             * con un hueco vacio al lado se lee como que falta algo.
+             */
+            uint8_t con_ban = (uint8_t)((st->bandera != 0)
+                                        && (st->bandera_w > 0)
+                                        && (st->col_bandera != UDG_SIN_BANDERA)
+                                        && (k == (uint8_t)(st->col_bandera - 1U))
+                                        && (x < 0)
+                                        && (pais != UDG_SIN_PAIS));
+
+            if (con_ban) {
+                int16_t fin = (int16_t)(-x - st->bandera_w);
+                int16_t ancho = gfx2_text_w(campo, &font_ui_14b);
+
+                gfx2_text(s, (int16_t)(fin - ancho), y, campo,
+                          &font_ui_14b, tinta);
+                if (pais != UDG_PAIS_HUECO) {
+                    /* El hueco se reserva entero, pero la bandera se pega
+                     * a la derecha dentro de el: el aire va entre ella y el
+                     * nombre, no detras. */
+                    (void)st->bandera(s, (int16_t)(fin + 4), y, pais);
+                }
+            } else if (x < 0) {
                 /* Pegado a la derecha: la x negativa dice donde TERMINA. */
                 int16_t ancho = gfx2_text_w(campo, &font_ui_14b);
                 gfx2_text(s, (int16_t)(-x - ancho), y, campo, &font_ui_14b, tinta);
@@ -1077,7 +1181,7 @@ static void texto(gfx2_surf_t *s, void *ctx)
         /* Los titulos, en gris y con una raya fina debajo: son una etiqueta,
          * no un dato, y tienen que pesar menos que los renglones. */
         renglon(s, st, st->titulos, (int16_t)(st->y + UDG_HDR_H),
-                gfx2_rgb(PAL_INK_MUTE));
+                gfx2_rgb(PAL_INK_MUTE), UDG_PAIS_HUECO);
         gfx2_hline(s, 0, (int16_t)(st->y + UDG_HDR_H + UDG_LINE_H - 2),
                    GFX2_W, gfx2_rgb(PAL_LINE));
     }
@@ -1112,7 +1216,8 @@ static void texto(gfx2_surf_t *s, void *ctx)
              * esta abajo del todo y es lo que se esta leyendo; lo de arriba
              * es contexto. Sin esta diferencia todos pesan igual y hay que
              * buscar con la vista cual es el ultimo. */
-            renglon(s, st, st->fila[i], y, tinta_fila(st, i, ultimo, tinta, viejo));
+            renglon(s, st, st->fila[i], y,
+                    tinta_fila(st, i, ultimo, tinta, viejo), st->fila_pais[i]);
         }
     }
 }
@@ -1199,7 +1304,8 @@ static void una_fila(gfx2_surf_t *s, void *ctx)
     if (st->fila[i] && st->fila[i][0] != '\0') {
         renglon(s, st, st->fila[i], y,
                 tinta_fila(st, i, fila_viva(st),
-                           gfx2_rgb(PAL_INK), gfx2_rgb(PAL_INK_MUTE)));
+                           gfx2_rgb(PAL_INK), gfx2_rgb(PAL_INK_MUTE)),
+                st->fila_pais[i]);
     }
 }
 
@@ -1812,7 +1918,7 @@ uint8_t ui_digi_boton_hit(const ui_digi_state_t *st, uint16_t x, uint16_t y)
      * un toque que cae justo en el borde y no hace nada se vive como que no
      * ha entrado. */
     return (uint8_t)((int16_t)x >= UDG_BTN_X - 4 &&
-                     (int16_t)x <  UDG_BTN_X + UDG_BTN_W + 4 &&
+                     (int16_t)x <  UDG_BTN_X + btn1_w(st) + 4 &&
                      (int16_t)y >= btn_y(st) - 4 &&
                      (int16_t)y <  btn_y(st) + UDG_BTN_H + 4);
 }

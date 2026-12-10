@@ -1,0 +1,599 @@
+# Ingles\tRuso. La clave es la cadena INGLESA, que es la que no
+# cambia entre su arbol y el nuestro. Generado una vez con
+# tools/ru_extrae.py del arbol del colaborador; se edita a mano
+# para anadir lo que falte.
+  (end)	  (конец)
+  best probes 	  лучш. пробы 
+  ·  tap: delete	  - удалить
+ (756 kB in one run)	 (756 kB подряд)
+ (floor 	 (фон 
+ - margin 	 - запас 
+ - press the knob to tune	 - нажать: частота
+ Hz, sweep +-	 Hz, поиск +-
+ LOST	 ПРОПУСКИ
+ audio gaps	 пропусков Audio
+ bytes. Deleted from the disk.	 bytes. Файл удалён.
+ did not fit	 нет места
+ drawing	 график
+ drop 	 сброс 
+ end	 конец
+ fast	 спешат
+ fill 	 заполн. 
+ freq.	 част.
+ k from the LO	 k от LO
+ kB in a row	 kB подряд
+ lost	 потеряно
+ min ago	 min назад
+ ms the loop\t	 ms цикл\t
+ ms, drops x	 ms, потери x
+ outlines	 контуров
+ pixels to panel per line	 px на строку
+ points, 	 точек, 
+ received - another matching one is needed	 принято - ждём ещё
+ received - two of them must match	 принято - нужны 2 совпадения
+ seg, count 	 s, счёт 
+ slow	 отстают
+%  level 	%  уровень 
+%d s so far (WSPR needs 360)	%d s (WSPR нужно 360)
+%d.%d Bd   active %d%%	%d,%d Bd   актив. %d%%
+(several match: the signal does not tell them apart)	(есть варианты)
+)  sweeps 	)  проходы 
+* measures phase: not comparable with the rest	* Фаза: без сравн.
+*** %d signals at once: narrow the filter ***	*** %d сигн.: сузьте BW ***
+, discarded 	, отброшено 
+, thresh 	, порог 
+-> just noise, nothing here	-> Только шум
+-> should lock	-> Ожидается захват
+-> something, too weak	-> Слабый сигнал
+0 lost ticks	0 пропусков
+1 Hz pulse train	Импульсы 1 Hz
+10 Hz pulse train	Импульсы 10 Hz
+106.67 ms IS here	Есть 106,67 ms
+14 kHz of GMSK: does not fit this window	GMSK 14 kHz: узкое окно
+168..189 \u00b7 one tap	168..189 - нажать
+192 kHz does not fit: back to 96	192 kHz: переход на 96
+9600 NEEDS 96 kHz: SEE RATE	9600: НУЖНО RATE 96 kHz
+A/B: corrected	A/B: коррекция
+A/B: uncorrected	A/B: без корр.
+AIS (from the frequency, not from the signal)	AIS (по частоте)
+AX.25 packet	Пакет AX.25
+Aero 11	Авиа 11
+Aero 13	Авиа 13
+Aero 17	Авиа 17
+Aero 3	Авиа 3
+Aero 3.4	Авиа 3,4
+Aero 4.7	Авиа 4,7
+Aero 5	Авиа 5
+Aero 6	Авиа 6
+Aero 9	Авиа 9
+Aged cream, light theme	Старый крем
+Air	Авиа
+Aircraft data	Данные авиа
+Aircraft database	База самолётов
+Almond	Миндаль
+Amateur	Любительские
+Amber	Янтарь
+Amplitude mod.	AM модуляция
+Analogue	Аналог
+Apply	Применить
+At boot	При старте
+Audio breakdown	Разбивка Audio
+Audio health	Состояние Audio
+Audio load	Нагрузка Audio
+Audio only	Без декодера
+Auto scale	Автошкала
+Automatic	Авто
+BD.BIN does not fit	BD.BIN не влезает
+BD.BIN is empty	BD.BIN пуст
+BD.BIN, from disk to the upper flash area	BD.BIN: с диска во Flash
+Back	Назад
+Band clashes	Конфликт полос
+Band scanner	Сканер
+Bands	Диапазоны
+Battery	Батарея
+Bluish greys, for daylight	Сине-серый, день
+Bluish white, light theme	Бело-голубой
+Bridge	Мост
+Brightness	Яркость
+Broadcast	Вещание
+CHECK FAILED, 	ОШИБКА ПРОВЕРКИ, 
+CW filter: width	CW: BW фильтра
+CW pitch	Тон CW
+Callsign\tType\tkHz\tQual.\tN	Позывной\tТип\tkHz\tКач.\tN
+Chart re-aligned	Карта сдвинута
+Chip temp.	Темп. MCU
+Classic	Классика
+Classic green	Зелёная
+Clear	Очистить
+Clock	Часы
+Contour	Контур
+Cool	Холодная
+Copied, but the checksums do not match	Копия: ошибка CRC
+Copied, but the directory does not add up	Ошибка каталога
+Could not re-align	Сбой сдвига
+Cut short: the chart is half done	Прервано: часть карты
+DB on spectrum	БД на спектре
+DISTRESS	БЕДСТВИЕ
+DISTRESS: 	БЕДСТВИЕ: 
+Dark	Тёмная
+Databases	Базы данных
+Delete	Удалить
+Device	Приёмник
+Digital	Цифра
+Digital teletype	Телетайп
+Display	Экран
+Display DMA	DMA экрана
+Display bus	Шина экрана
+Do not save	Не сохранять
+Do not switch the radio off until it finishes	Не выключайте приёмник
+Drawn text	Рисунок текста
+ERASES ALL: tap again	СТИРАЕТ ВСЁ: подтвердить
+End frequency	Кон. Freq.
+Erase whole chip	Стереть Flash
+Exit	Выход
+External flash	Внешняя Flash
+FAT too large	FAT велика
+FAT too short	FAT мала
+FM filter	Фильтр FM
+Failed	Ошибка
+Fast	Быстро
+File system	Файл. система
+Filled	Заливка
+Filter max.	Фильтр макс.
+Filter min.	Фильтр мин.
+Filter: high cut	Фильтр HI
+Filter: low cut	Фильтр LO
+Finding the mode	Поиск режима
+Fire	Огонь
+Firm	Жёстко
+Fixed on pitch	Фикс. тон
+Format	Формат
+Format disk	Формат диска
+Frame	Кадр
+Frame budget	Лимит кадра
+Freq.	Част.
+Frequency	Частота
+GD32, stopped	GD32: стоп
+Gentle	Мягко
+Grey BMP	BMP серый
+Greyscale	Серый
+HF beacons	Маяки HF
+HF digital	Цифровой HF
+HF packet	Пакет HF
+HF soundings	Зондирование HF
+HFDL at night (below 10 MHz)	HFDL ночью (<10 MHz)
+HFDL by day (above 10 MHz)	HFDL днём (>10 MHz)
+HHMM. On the minute: the tap is the minute change	HHMM. Точно: в начале min
+Harmonics	Гармоники
+High contrast	Контраст
+ICAO24.BIN, from disk to the upper flash area	ICAO24.BIN: с диска во Flash
+ICAO\tModel\tFlight\tPosition\t	ICAO\tМодель\tРейс\tПозиция\t
+Images	Изображения
+Information	Инфо
+Input gain	Gain входа
+Inverted	Инверсия
+Irregular keying	Нерегул. манипуляция
+It matches nothing I know	Не распознано
+Ivory	Кость
+Joined	Вместе
+Knob	Энкодер
+LOCKED. filling 	LOCK: заполнение 
+LOCKED. probes 	LOCK: пробы 
+Language	Язык
+Latest	Последний
+Learn	Обучение
+Level	Уровень
+Light	Мягко
+Line	Линия
+Linen	Лён
+List	Список
+Load data	Загрузить БД
+Loaded, but it could not be deleted from the disk	Загружено, файл остался
+Loaded: 	Готово: 
+Long	Длинный
+Loop pass	Цикл
+Loose	Раздельно
+Lost it - retrying	Потеря - повтор
+Lower sideband	Ниж. полоса
+MAKING ROOM      	ПОДГОТОВКА 
+MMSI\tName\tPosition\tSpd\tCourse\tN  (channel A)	MMSI\tИмя\tПозиция\tСкор.\tКурс\tN (A)
+MMSI\tName\tPosition\tSpd\tCourse\tN  (channel B)	MMSI\tИмя\tПозиция\tСкор.\tКурс\tN (B)
+MUTED	БЕЗ ЗВУКА
+Map	Карта
+Marine	Морские
+Marine 12	Морской 12
+Marine 16	Морской 16
+Marine 2	Морской 2
+Marine 4	Морской 4
+Marine 6	Морской 6
+Marine 8	Морской 8
+Marine warnings	Морские сводки
+Maritime DSC	Морской DSC
+Mark	Метка
+Matches no signature	Нет совпадений
+Maximum	Макс.
+Measure	Замер
+Medium	Средне
+Mint	Мята
+Mist	Туман
+Mode	Режим
+Morse telegraphy	Морзе
+Muted	Без звука
+NATO naval modem	Модем НАТО
+NO ROOM: 	НЕТ МЕСТА: 
+NO ROOM: 999 SHOTS ALREADY	НЕТ МЕСТА: 999 ФОТО
+NOT SAVING: 	НЕ СОХРАНЕНО: 
+Narrow FM	Узкая FM
+Next	Далее
+No	Нет
+No AGC	Без AGC
+No database	Нет БД
+No measurable structure	Нет структуры
+No pulses	Нет импульсов
+Normal	Норма
+Not now: something is being saved	Идёт запись
+OVERLOAD	ПЕРЕГРУЗКА
+Off	Выкл.
+Olive	Олива
+Olive green, black ink, light theme	Олива, чёрн. текст
+On	Вкл.
+On the minute	Точно
+One good frame - confirming with the next one	Кадр OK, ждём ещё
+Opening...	Открытие...
+Orange	Оранж
+Outline	Контур
+PLLSAI will not lock	PLLSAI: нет lock
+PPM calib.	Калибр. PPM
+Pale blue, light theme	Голубой фон
+Pale bluish grey, light theme	Светлый серо-синий
+Pale gold, light theme	Светлое золото
+Pale green, light theme	Светл. зелёный
+Palette	Палитра
+Paper white, black ink, for weak displays	Белый фон, чёрн. текст
+Parchment	Пергамент
+Period\tSignal\tQuality	Период\tСигнал\tКач.
+Phase-shift chat	PSK чат
+Phasing signal	Сигнал фазы
+Phosphor	Фосфор
+Phosphor green on black, like a terminal	Зелёный на чёрном
+Pictures over radio	Фото по радио
+Pictures, narrow FM	Фото (FM)
+Pinkish cream, light theme	Розовый крем
+Porcelain	Фарфор
+Previous	Назад
+Put the line where the chart splits	Укажите стык
+RDS - whatever FM you tune	RDS - настройте FM
+Radio	Радио
+Radio clock	Радиочасы
+Re-align the picture?	Сдвиг фото?
+Re-aligning...	Сдвиг...
+Reading RDS	Чтение RDS
+Reading the frame	Чтение кадра
+Reboot into DFU	Перезапуск DFU
+Receiving	Приём
+Resets	Сбросы
+Reversed	Инверсия
+Room for photos	Место фото
+SAM range	Диапазон SAM
+SAM, lower only	SAM, нижняя
+SAM, upper only	SAM, верхняя
+SAVED 	СОХРАНЕНО 
+SAVING ANOTHER PICTURE	ЗАПИСЬ ЕЩЁ ФОТО
+SAVING SCREENSHOT	СОХРАНЕНИЕ
+SSTV mode	Режим SSTV
+Sand	Песок
+Save failed	Сбой записи
+Saves	Записи
+Saving    000	Запись 000
+Scale	Шкала
+Scale max.	Шкала макс.
+Scale min.	Шкала мин.
+Scale: lower limit	Шкала: низ
+Scale: upper limit	Шкала: верх
+Scanning all of them	Поиск всех
+Screen polls	Poll экрана
+Searching for RDS	Поиск RDS
+Searching for RWM	Поиск RWM
+Searching for the signal	Поиск сигнала
+Serial number	Серийный #
+Set the clock	Уст. часов
+Settings	Настройки
+Ships	Суда
+Short	Короткий
+Sky	Небо
+Sleep	Сон
+Slow	Медленно
+Smoke	Дым
+Smoothing	Сглаж.
+Speaker	Динамик
+Spectrum	Спектр
+Start	Старт
+Start frequency	Нач. Freq.
+Step	Шаг
+Stopped	Стоп
+Strong	Сильно
+Strong orange, black ink, light theme	Оранж., чёрн. текст
+Style	Стиль
+Synchronous AM	Синхр. AM
+THE FAX SAVES ITSELF	FAX СОХРАНЯЕТСЯ САМ
+THE SHOT WAS CUT SHORT	ЗАПИСЬ ПРЕРВАНА
+TRAFFIC	ТРАФИК
+Tap again	Нажмите снова
+Teletype on LSB	Телетайп LSB
+Teletype on USB	Телетайп USB
+Tempered	Тёплая
+The chart cannot be read	Карта не читается
+The chart is left as it is	Без изменений
+The radio about itself	О радио
+The usual one, classic waterfall	Обычный водопад
+Theme	Тема
+Time	Время
+Time confirmed	Время подтв.
+Time received - unconfirmed	Время не подтв.
+Time received and confirmed	Время подтв.
+Time zone	Час. пояс
+Time\tCallsign\tLoc.\tdBm\tOffset\tQual.	Время\tПозывной\tLoc.\tdBm\tСдвиг\tКач.
+Time\tHz\tdB\tDT\tMessage\tkm\tCountry	Время\tHz\tdB\tDT\tТекст\tkm\tСтрана
+Time\tOffset\tQual.\tMessage\tCountry	Время\tСдвиг\tКач.\tТекст\tСтрана
+Toasted beige, light theme	Бежевый фон
+Touch	Тачскрин
+Touch calib.	Калибр. тач
+Trace	Линия
+True black, wider steps, for full sun	Чёрный, для солнца
+Tuning	Настройка
+Tuning step	Шаг
+Unsupported mode, VIS 	Нет режима, VIS 
+Upper sideband	Верх. полоса
+Utility	Служебные
+VHF high	VHF верх
+Verifying the copy...	Проверка...
+Version	Версия
+Very fast	Очень быстр.
+Very slow	Очень медл.
+Vivid	Яркая
+Voltage calib.	Калибр. U
+Volume	Громк.
+Waiting for a picture	Ждём фото
+Waiting for signal	Ждём сигнал
+Waiting for the start tone	Ждём старт. тон
+Warm greys, no blue: for night use	Тёплый серый, ночь
+Warm off-white, light theme	Тёплый белый фон
+Waterfall	Водопад
+Waterfall loop	Цикл водопада
+Weather	Погода
+Weather charts	Карты погоды
+What signal is this?	Тип сигнала?
+Wheat	Пшеница
+White	Белая
+Wide FM	Широкая FM
+World map	Карта мира
+Yellowish cream, light theme	Кремовый фон
+Yes	Да
+You need to flash a map	Загруз. карту
+Zone	Пояс
+Zone-7 mult.	Множ. зоны 7
+a station said so	От станции
+abandoning ship	Покинули судно
+all ships	Всем судам
+already has 200 chunks	Уже 200 фрагментов
+and now and then: %s	Иногда: %s
+another copy running	Идёт копия
+bad	ош.
+bad cluster size	Неверный cluster
+best at 	Лучше на 
+best preamble 	Лучш. преамбула 
+blocks 	Блоки 
+boots	Запуск
+both	Оба
+busy: try later	Занято: ждите
+by bandwidth: %s	По BW: %s
+cannot	Нельзя
+cannot find the .BIN	Нет .BIN
+cannot measure disk	Нет размера диска
+cannot read	Нет чтения
+category ?	Категория ?
+category: 	Категория: 
+check OK, 	Проверка OK, 
+checksum mismatch	Ошибка CRC
+chip does not say	MCU не сообщает
+code	код
+codec PGA - this mode only	PGA кодека: для режима
+codec PGA - wide FM only	PGA кодека: только WFM
+codec PGA, 0 to 47,5 dB	PGA кодека, 0-47,5 dB
+collision	Столкновение
+copied, but it does not add up	Копия неверна
+could not delete	Сбой удаления
+could not erase	Сбой стирания
+could not write	Сбой записи
+crystal dead	Нет кварца
+cycle	цикл
+cycle %d.%d s  takes %d%%	Цикл %d,%d s  занят %d%%
+data not aligned	Нет выравнивания
+decoding	Декод.
+deleted: the built-in one is back	Удалено: исходный
+directory full	Каталог полон
+disabled and adrift	Дрейф, без упр.
+disk too big: format	Большой диск: формат
+disk too small	Малый диск
+done	Готово
+done: chip is blank	Готово: Flash пуста
+done: reads and writes	Чтение/запись OK
+empty	Пусто
+end: ack given	Конец: ACK
+end: ack requested	Конец: запрос ACK
+end: no ack	Конец: без ACK
+erasing · 	Стирание - 
+fill 	Заполн. 
+fire or explosion	Пожар или взрыв
+fixed	Фикс.
+flooding	Затопление
+fm  MMSI 	от MMSI 
+format ?	Формат ?
+format not recognised	Неизв. формат
+format unsure	Формат ?
+formatted	Формат OK
+frame %d.%02d ms  quality %d%%	Кадр %d,%02d ms  кач. %d%%
+frames 	Кадры 
+framing 	Кадр 
+from the file	Из файла
+from the station	От станции
+from the stick to the flash	С USB во Flash
+geographic area	Геозона
+grounding	На мели
+group	Группа
+header with an impossible length	Неверная длина
+how much is averaged between frames	Усреднение кадров
+hunt 	Поиск 
+hunt 4415	Поиск 4415
+ident. only	Только распозн.
+in SAM	В SAM
+in progress	В процессе
+incomplete or corrupted image	Образ повреждён
+individual	Индивид.
+individual auto	Инд. авто
+it can take 3 or 4 minutes	До 3-4 min
+last one 	Последний 
+leak 	Утечка 
+listening	Приём
+listening...	Приём...
+listing, may capsize	Крен, риск переворота
+loaded	Загружено
+loaded · 	Загружено - 
+long	Длинный
+loop	Цикл
+man overboard	Человек за бортом
+mark	метка
+markers would not show	Метки не видны
+maybe, very weak	Возможно, слабый
+measured from the rhythm	По ритму
+measuring	Замер
+measuring the frame period...	Замер кадра...
+measuring...	Измерение...
+nature ?	Тип ?
+no 2 FAT copies	Нет 2 копий FAT
+no LO	Нет LO
+no application	Нет приложения
+no chip	Нет чипа
+no clock	Нет времени
+no cycle yet (%d s so far; WSPR needs 360)	Нет цикла (%d s; WSPR 360)
+no flash found	Нет Flash
+no framing	Нет кадра
+no framing, try another freq	Нет кадра, смените Freq.
+no free pin moves	Нет своб. пинов
+no header: there is no image there	Нет заголовка
+no lock	Нет захвата
+no map stored	Нет карты
+no outlines in it	Нет контуров
+no ref. 	Нет опоры 
+no repeating frame	Нет повторов
+no room	Нет места
+no room, 	Нет места, есть 
+no tones, no rhythm, no cycle	Нет тонов/ритма/цикла
+no upper area	Нет верх. зоны
+no upper area here	Нет верх. зоны
+none	Нет
+not a .map	Не .map
+not a FAT12	Не FAT12
+not checked	Не проверено
+not here	Нет сигнала
+not saving	Нет записи
+not set	Не задан
+nothing in 26	Нет на 26
+now	Сейчас
+odd	редк.
+of mark	метки
+off	выкл.
+on	Вкл.
+on time and locked to the second (spec says +/-0,1 s)	Синхр. +/-0,1 s
+one more minute	Ещё 1 min
+one tap turns it on	Нажать: вкл.
+one tone only, or phase: not two-tone FSK	Один тон или фаза: не 2-FSK
+open 	Открыто 
+or from the header	По заголовку
+out: higher	Вне: выше
+out: lower	Вне: ниже
+phase register	Регистр фазы
+pick your city	Выберите город
+piracy or robbery	Пиратство или грабёж
+plug the cable to the PC	USB к PC
+preamble 	Преамбула 
+press Apply to set it	Жмите Применить
+put it in AIS, which does decode it	Включите AIS
+queue 	Очередь 
+reaches USBFS	Есть USBFS
+reads but cannot write	Чтение OK, нет записи
+ready	Готово
+routine	Обычный
+safety	Безопасн.
+scanning	Сканирование
+scrolling	Прокрутка
+searching	Поиск
+searching for a word	Поиск слова
+sector is not 512	Сектор не 512
+set 	Настр. 
+set the clock first	Настройте часы
+set: never	Не настроены
+short	Короткий
+signal at 	Сигнал на 
+sinking	Тонет
+source overlaps target	Перекрытие областей
+stick in \u00b7 one tap sweeps	USB внутри - нажать
+stored	Записано
+stored, but it could not be deleted from the disk	Записано, файл остался
+symbol %d.%d Bd  ~%d tones	Символ %d,%d Bd  ~%d тонов
+tap	Нажать
+tap again to delete it	Нажмите: удалить
+tap again to plug in	Ещё раз: вкл.
+tap to start	Жмите Старт
+tap: BD.BIN	Нажать: BD.BIN
+tap: erases ALL	Нажать: стереть ВСЁ
+target not allowed	Недопустимый адрес
+test file does not match	Ошибка теста
+that is not a stick	Не USB Flash
+that is the connector	Это разъём
+the .BIN is empty	.BIN пуст
+the .BIN is fragmented	.BIN фрагментирован
+the .BIN is incomplete	.BIN неполный
+the built-in one	Встроенная
+the chain does not add up	Ошибка цепочки
+the clock is already on time	Часы уже точны
+the copy failed	Сбой копии
+the database is in its place	Занято БД
+the disk is full	Диск полон
+the file belongs to another	Чужой файл
+the file chain does not add up	Ошибка цепочки
+the file ends too soon	Обрыв файла
+the file is not on the disk	Нет файла
+the file's chain is broken	Ошибка цепочки
+the numbers are measured, the table lacks them	Нет данных
+the rotation lost its place	Сбой поворота
+the time is sent once a minute	Время раз в min
+the volume cannot be read	Диск не читается
+then 	К 
+this waveform is identify-only	Только распозн.
+to  MMSI 	к MMSI 
+tones %d and %d  shift %d Hz	Тоны %d и %d  Shift %d Hz
+too big	Слишком много
+too big for RAM	Мало RAM
+too big for the flash	Мало Flash
+trying 	Проба 
+tune an FM station with the knob	Настройте FM
+turn to tune - press for the gain	Вращ.: Freq., нажать: Gain
+type it and pick the unit	Ввод и ед.
+undesignated	Не указано
+unidentified	Не распознан
+unknown	Неизвестно
+unknown version	Неизв. версия
+unplugged	Отключено
+unused	Не используется
+update.bin does not fit in flash	update.bin: мало Flash
+urgency	Срочно
+use SAM	Включите SAM
+volume larger than the disk	Том больше диска
+waiting	Ожид.
+widen range	Расширьте диапазон
+width %d  centre %d  peak %d%%	BW %d  центр %d  пик %d%%
+writable	Запись OK
+written, booting	Записано, запуск
+written, not recognised	Запись OK, не распозн.
+your locator: the map cross and the distances come from this	QTH для карт и расстояний

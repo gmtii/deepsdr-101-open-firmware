@@ -750,7 +750,7 @@ void iqbal_calibra(const float *re, const float *im, uint32_t n)
     for (k = 2U; k + 2U < n; k++) {
         float pk = re[k] * re[k] + im[k] * im[k];
         float pa, pb, pe, dr, di, fq;
-        uint32_t ki, r;
+        uint32_t ki, kb, r;
 
         if (pk < umbral) { continue; }
 
@@ -779,12 +779,31 @@ void iqbal_calibra(const float *re, const float *im, uint32_t n)
         dr = -(re[ki] * re[k] - im[ki] * im[k]);
         di = -(re[ki] * im[k] + im[ki] * re[k]);
 
-        r = (ki * (uint32_t)IQB_RANURAS) / n;
+        /*
+         * LA RANURA SE ARCHIVA POR EL BIN DEL ESPEJO, que es ki, y el
+         * signo de su frecuencia es lo que coloca la correccion en su
+         * mitad de la banda.
+         *
+         * Y SIEMPRE ES ASI, EN TODAS LAS BANDAS - 07/12/2026. Aqui hubo
+         * una rama para la zona del tercer armonico, de cuando otra
+         * version de este firmware deshacia la inversion de banda lateral
+         * cambiando I por Q en las muestras: el panadaptador -y con el,
+         * este estimador- veia entonces el espectro ESPEJADO respecto al
+         * que corrige iqbal_bloque(), asi que habia que conjugar el
+         * numerador y archivar por el bin contrario. Ahora la vuelta se
+         * le da al OSCILADOR, en los registros de fase del MS5351, y lo
+         * que llega al convertidor ya esta del derecho: el que aprende y
+         * el que corrige vuelven a mirar el mismo espectro en todas las
+         * bandas, que es lo que este fichero siempre dio por hecho.
+         */
+        kb = ki;
+
+        r = (kb * (uint32_t)IQB_RANURAS) / n;
         if (r >= (uint32_t)IQB_RANURAS) { r = (uint32_t)IQB_RANURAS - 1U; }
 
         /* La frecuencia del bin espejo, en ciclos por muestra y con signo. */
-        fq = (ki < mitad) ? ((float)ki / (float)n)
-                          : (((float)ki - (float)n) / (float)n);
+        fq = (kb < mitad) ? ((float)kb / (float)n)
+                          : (((float)kb - (float)n) / (float)n);
 
         /*
          * *** SE PARTEN POR LA MITAD AL LLENARSE, Y NO SE DEJA DE CONTAR.

@@ -832,28 +832,110 @@ const char *dxcc_prefijo(unsigned i)
     return (i < DXCC_N) ? k_dxcc[i].pre : 0;
 }
 
-const char *dxcc_pais(const char *indicativo)
+/*
+ * LA BUSQUEDA, UNA SOLA VEZ - 05/12/2026.
+ *
+ * Esto vivia dentro de dxcc_pais(), que devolvia el NOMBRE. Con las
+ * banderas hace falta la misma busqueda para sacar el INDICE, y copiarla
+ * es como se consigue que un dia el nombre y la bandera no sean del mismo
+ * pais. Devuelve DXCC_SIN_PAIS si el prefijo no esta.
+ *
+ * El MAS LARGO gana, y por eso se recorre entera en vez de parar en el
+ * primero que encaje: "EA8ABC" empieza por "EA" y tambien por "EA8", y la
+ * respuesta buena es la segunda. Parar en el primero dejaria las Canarias
+ * como Espana o no segun el orden de la tabla - o sea, segun algo que
+ * nadie recordaria mantener.
+ */
+uint8_t dxcc_indice(const char *indicativo)
 {
     unsigned i;
     unsigned mejor_largo = 0U;
-    const char *mejor = 0;
+    uint8_t mejor = DXCC_SIN_PAIS;
 
-    if (indicativo == 0 || indicativo[0] == '\0') { return 0; }
+    if (indicativo == 0 || indicativo[0] == '\0') { return DXCC_SIN_PAIS; }
 
-    /*
-     * El MAS LARGO gana, y por eso se recorre entera en vez de parar en el
-     * primero que encaje: "EA8ABC" empieza por "EA" y tambien por "EA8", y la
-     * respuesta buena es la segunda. Parar en el primero dejaria las Canarias
-     * como Espana o no segun el orden de la tabla - o sea, segun algo que
-     * nadie recordaria mantener.
-     */
     for (i = 0U; i < DXCC_N; i++) {
         const char *p = k_dxcc[i].pre;
         unsigned n = 0U;
 
         while (p[n] != '\0' && indicativo[n] == p[n]) { n++; }
         if (p[n] != '\0') { continue; }          /* no encaja entero */
-        if (n > mejor_largo) { mejor_largo = n; mejor = pais_txt(k_dxcc[i].pais); }
+        if (n > mejor_largo) { mejor_largo = n; mejor = k_dxcc[i].pais; }
     }
     return mejor;
+}
+
+const char *dxcc_pais(const char *indicativo)
+{
+    uint8_t i = dxcc_indice(indicativo);
+    return (i == DXCC_SIN_PAIS) ? 0 : pais_txt(i);
+}
+
+#define PAIS_N ((unsigned)(sizeof k_pais_off / sizeof k_pais_off[0]))
+
+/*
+ * EL CAMINO DE VUELTA: DEL NOMBRE AL INDICE - 05/12/2026.
+ *
+ * La lista de FT8 guarda el renglon ya armado, y el pais va ahi dentro
+ * como NOMBRE porque es lo que se pinta. La bandera necesita el INDICE.
+ *
+ * Y la vuelta se da AQUI y no donde se pinta: son 153 comparaciones, y
+ * hacerlas al dibujar serian ~4.900 por fotograma para un dato que no
+ * cambia desde que el mensaje se decodifico. Asi que se da una vez, al
+ * meter el renglon en la lista -tres o cuatro cada quince segundos- y lo
+ * que se guarda ya es el indice.
+ *
+ * El indice NO depende del idioma, asi que un renglon apuntado en espanol
+ * sigue ensenando su bandera despues de cambiar a ingles. La busqueda si:
+ * compara contra los nombres DEL IDIOMA PUESTO, que son los que el
+ * renglon lleva escritos.
+ */
+uint8_t dxcc_de_nombre(const char *nombre)
+{
+    unsigned i;
+
+    if (nombre == 0 || nombre[0] == '\0') { return DXCC_SIN_PAIS; }
+
+    for (i = 0U; i < PAIS_N; i++) {
+        const char *p = pais_txt((uint8_t)i);
+        unsigned n = 0U;
+
+        while (p[n] != '\0' && nombre[n] == p[n]) { n++; }
+        if (p[n] == '\0' && nombre[n] == '\0') { return (uint8_t)i; }
+    }
+    return DXCC_SIN_PAIS;
+}
+
+/*
+ * LA SUMA DE LA TABLA, para que las banderas no se pinten corridas.
+ *
+ * El indice de pais es una POSICION aqui dentro. Si alguien mete un pais
+ * por el medio y no regenera BD.BIN, las banderas a partir de ahi salen
+ * todas una de mas, y eso NO se nota mirando: sale una bandera plausible
+ * al lado de un nombre correcto. Por eso el fichero trae esta misma suma
+ * y bandera_abre() las compara.
+ *
+ * SOBRE LOS PREFIJOS Y NO SOBRE LOS NOMBRES: los nombres viven por idioma
+ * -k_pais_off[][IDIOMA_N]- y darian una suma distinta en cada imagen, con
+ * lo que las banderas solo irian en una de las dos. La tabla de prefijos
+ * es la que DEFINE el indice y es la misma en los dos idiomas.
+ *
+ * Es un FNV-1a de 32 bits. Lo que tiene que cazar es un reordenamiento,
+ * no resistirse a nadie, asi que no hace falta nada mas serio.
+ */
+uint32_t dxcc_suma_tabla(void)
+{
+    uint32_t h = 0x811C9DC5UL;
+    unsigned i, n;
+
+    for (i = 0U; i < DXCC_N; i++) {
+        const char *p = k_dxcc[i].pre;
+
+        for (n = 0U; p[n] != '\0'; n++) {
+            h = (h ^ (uint32_t)(uint8_t)p[n]) * 0x01000193UL;
+        }
+        h = (h ^ 0UL) * 0x01000193UL;
+        h = (h ^ (uint32_t)k_dxcc[i].pais) * 0x01000193UL;
+    }
+    return h;
 }

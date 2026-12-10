@@ -95,7 +95,20 @@ TECHO = ZA_BYTES_REGION - ZA_HUECO - ZA_MAPA_BYTES   # 847.872 bytes
 BASE = 0x101000
 
 CAB = 4096
+#
+# OCHO AQUI, PERO EL FIRMWARE SOLO LEE CUATRO - 05/12/2026.
+#
+# ZA_SEC_MAX, en User/zona_alta.h, son 4: cada hueco cuesta 16 bytes de
+# SRAM alli. Este guion admitia 8 y no lo decia, asi que empaquetar una
+# quinta seccion salia "TODO CORRECTO" y la radio no la veia nunca - un
+# fichero bueno, un mensaje bueno y una seccion invisible -.
+#
+# No se baja a 4 aqui a proposito: el formato del fichero SI admite mas y
+# el dia que se suba ZA_SEC_MAX no hay que tocar esto. Lo que se hace es
+# avisar, que es lo que faltaba.
+#
 SEC_MAX = 8
+ZA_SEC_MAX = 4      # lo que lee el firmware de hoy; ver User/zona_alta.h
 
 # A partir de aqui se avisa aunque quepa. Un BD.BIN al 95% cabe hoy y no
 # cabra en cuanto EiBi publique la lista de la temporada siguiente, y mas
@@ -119,6 +132,10 @@ def main():
         return 2
     salida = sys.argv[1]
     entradas = sys.argv[2:]
+    if len(entradas) > ZA_SEC_MAX:
+        print('  *** AVISO: %d secciones y el firmware solo lee %d '
+              '(ZA_SEC_MAX).' % (len(entradas), ZA_SEC_MAX))
+        print('      Las de mas se empaquetan y la radio NO las vera.')
 
     secs = []
     for ruta in entradas:

@@ -46,15 +46,28 @@ extern void delay_ms(uint32_t ms);
  * rm68120_write_cmd_data(), que es lo que deja el hueco en dos
  * instrucciones en vez de quince. Ver la cabecera de panel_rama_b_v22.h.
  */
+/*
+ * La rama B, que ahora va por rachas igual que la A y la C: una racha es el
+ * comando del primer paso y cuantos vienen detras subiendo de uno en uno,
+ * con los datos en k_rama_B_dat[]. Ver la cabecera de panel_rama_b_v22.h.
+ *
+ * Lo que sale al bus es exactamente la misma secuencia que antes, y eso lo
+ * comprueba tools/panel_rama_check.py contra el fichero de oro.
+ */
 static void reproduce_v22(const paso_v22_t *p, unsigned n)
 {
-    unsigned i;
+    unsigned i, k;
 
     for (i = 0U; i < n; i++) {
         switch (p[i].tipo) {
-        case 0: rm68120_write_cmd_data(p[i].cmd, p[i].dat); break;
-        case 1: rm68120_write_cmd(p[i].cmd);                break;
-        default: delay_ms(p[i].dat);                        break;
+        case 0:
+            for (k = 0U; k < p[i].n; k++) {
+                rm68120_write_cmd_data((uint16_t)(p[i].cmd + k),
+                                       k_rama_B_dat[p[i].idx + k]);
+            }
+            break;
+        case 1: rm68120_write_cmd(p[i].cmd); break;
+        default: delay_ms(p[i].n);           break;
         }
     }
 }

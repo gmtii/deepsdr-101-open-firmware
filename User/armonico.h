@@ -180,3 +180,61 @@ uint8_t arm_busca(uint32_t lo_hz, uint32_t span_hz, uint32_t tope_rf_hz,
 uint16_t arm_nivel_dbx10(uint8_t n);
 
 #endif /* ARMONICO_H */
+
+/* ====================================================================== */
+/*
+ * RECIBIR *POR* EL ARMONICO, QUE ES LO CONTRARIO DE TODO LO DE ARRIBA.
+ * 06/12/2026.
+ * ======================================================================
+ *
+ * Todo este fichero existe para AVISAR de que el tercer armonico del
+ * oscilador mete señales donde no tocan. Esto usa el mismo efecto a
+ * proposito: poniendo el oscilador en un tercio de lo que quieres oir, el
+ * tercer armonico lo baja a banda base y la radio recibe por encima de
+ * donde su oscilador puede llegar.
+ *
+ * NO ES UN INVENTO NUESTRO y no se ha medido aqui. Lo trajo un usuario del
+ * proyecto, que lo ha confirmado en 70 cm con un generador (nanoVNA) y con
+ * una baliza de 1 mW a unos 2 km. Lo que si esta medido en esta casa es la
+ * fisica que lo sostiene, en sim/qsd_armonico.c:
+ *
+ *     el 3.er armonico convierte a  -9,6 dB  del fundamental
+ *     y sale EN EL LADO CONTRARIO (la banda lateral, dada la vuelta)
+ *
+ * De ahi salen las dos unicas cosas que el firmware tiene que hacer:
+ * dividir por tres, y DAR LA VUELTA a la I/Q. Sin lo segundo, en 70 cm el
+ * USB suena a LSB y la cascada corre al reves - y eso no se ve probando
+ * con una portadora, que es simetrica.
+ *
+ * LO QUE ESTO NO ARREGLA, y conviene tenerlo escrito:
+ *
+ *   - LOS -9,6 dB no se quitan. Son del mezclador, no del programa.
+ *   - EL FILTRO DE ENTRADA SIGUE SIENDO EL QUE HAY. El banco tiene cuatro
+ *     posiciones y la mas alta es un paso-bajo de 180 MHz; en 435 MHz
+ *     atenua lo que atenue. Por ahi se va la sensibilidad, y por eso el
+ *     que lo trajo dice que esta sin medir.
+ *   - Y EL FUNDAMENTAL SIGUE ABIERTO. Con el dial en 435 el oscilador
+ *     esta en 145, o sea en 2 metros: un repetidor local entra por el
+ *     fundamental -0 dB, nueve y medio por encima de lo que escuchas- y
+ *     se te planta encima. No es un fallo: es lo que hay sin un filtro
+ *     delante.
+ */
+
+/* Por que armonico se recibe `freq_hz`: 1 (el de siempre) o 3. */
+uint8_t arm_rx_n(uint32_t freq_hz);
+
+/*
+ * Donde va el oscilador para oir `freq_hz` con el desplazamiento de
+ * frecuencia intermedia `off_hz`. Con n == 1 es la resta de toda la vida;
+ * con n == 3 es esa resta entre tres.
+ *
+ * El resto de la division NO se corrige aqui: un hercio de mas en el
+ * oscilador son tres en la intermedia, y quien los absorbe es el filtro
+ * del demodulador, que es mucho mas ancho que eso.
+ */
+uint32_t arm_rx_lo(uint32_t freq_hz, uint32_t off_hz);
+
+/* Por encima de aqui se recibe por el tercer armonico. Es el techo del
+ * banco de filtros de entrada, que es tambien hasta donde el oscilador
+ * llega en cuadratura con holgura. */
+#define ARM_RX_FUND_MAX_HZ 180000000UL

@@ -244,7 +244,7 @@ static void borra_linea(uint16_t y)
  * SUBIRLA al tocar cualquier cosa del cargador. Si no se sube, miente, y
  * un numero de version que miente es peor que no tenerlo.
  */
-#define CARGADOR_VERSION  "v2.19"
+#define CARGADOR_VERSION  "v2.20"
 
 /*
  * Y CUAL DE LOS DOS, EN LA MISMA LINEA - 16/10/2026.

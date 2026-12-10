@@ -130,7 +130,17 @@ static void prueba(uint32_t mb)
     }
 }
 
-const char *tr(const char *es, const char *en) { (void)en; return es; }
+/*
+ * *** AQUI VIVIA UN tr() DE MENTIRA - 21/11/2026. ***
+ *
+ * Este banco se escribio cuando el enlace no traia idioma.c, asi que se
+ * ponia un tr() propio para que resolviera el simbolo. Con la particion
+ * de idiomas, local.mk anadio gfx2/idioma.c a este mismo enlace y
+ * quedaron DOS: el enlazador lo dijo y el banco dejo de compilar.
+ *
+ * Se quita el de mentira, no el de verdad: el de verdad es el que corre
+ * en la radio, y un banco que mide su propio sustituto no mide nada.
+ */
 
 int main(void)
 {

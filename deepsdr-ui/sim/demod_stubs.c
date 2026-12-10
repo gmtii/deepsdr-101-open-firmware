@@ -97,6 +97,10 @@ PAR_N16(CONS_WSPR,   wspr_modo_activo,   wspr_modo_mete)
 /* Los que no siguen el patron, uno a uno. */
 
 uint8_t cw_get_enabled(void) { return g_cons[CONS_CW].activo; }
+/* El tapon no tiene las tres posiciones del de verdad: aqui el consumidor
+ * esta o no esta, asi que las dos preguntas tienen la misma respuesta. Lo
+ * que hace falta es que ENLACE, porque demod_am.c pregunta las dos. */
+uint8_t cw_get_mode(void) { return cw_get_enabled(); }
 void    cw_init(void) { }
 void    cw_process(const float *a, uint32_t n) { anota(CONS_CW, a, n); }
 void    cw_set_pitch_hz(float hz) { (void)hz; }
@@ -146,6 +150,12 @@ void    dcf77_feed(float m) { anota(CONS_DCF77, (const void *)0, 1u); (void)m; }
  * conteste que si. */
 #ifndef DCF77_REAL
 float   dcf77_fase_iq(float i, float q) { (void)i; (void)q; return 0.0f; }
+/* La entrada de I/Q cuenta como una alimentacion mas, igual que
+ * dcf77_feed(): asi el banco que mira CUANTAS veces se alimenta al
+ * decodificador por bloque sigue contando bien con una emisora de fase.
+ * Ver dcf77_feed_iq() en dcf77.c. */
+void    dcf77_feed_iq(float i, float q)
+{ anota(CONS_DCF77, (const void *)0, 1u); (void)i; (void)q; }
 uint8_t dcf77_usa_fase(hora_emisora_t e) { (void)e; return s_dcf_fase; }
 uint8_t dcf77_submuestras(hora_emisora_t e)
 { (void)e; return (uint8_t)s_dcf_submuestras; }

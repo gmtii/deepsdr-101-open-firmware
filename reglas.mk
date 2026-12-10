@@ -71,11 +71,32 @@ DEFS += -DDEBUG_UART_ENABLED=$(DEBUG_UART_ENABLED)
 # headers already provide - see CMSIS/DSP/Include/cmsis_compiler.h).
 DEFS += -DARM_MATH_DSP=1 -DARM_MATH_CM4
 
+#
+# EL IDIOMA POR DEFECTO - 17/11/2026.
+#
+# Desde que el firmware se parte en una imagen por idioma, la bilingue YA NO
+# SE ENTREGA: lleva las dos cadenas de cada texto y eso son 16.784 bytes que
+# no caben. O sea que lo que compila `make` a pelo tiene que ser una de las
+# que se entregan, no una que nadie va a grabar.
+#
+# Se puede pedir la otra -o la bilingue, para comprobar que sus ramas no se
+# pudren- con IDIOMA=en / IDIOMA=dos. La bilingue puede no caber en el 450,
+# y eso no es un fallo: es la razon de haberla partido.
+#
+IDIOMA ?= es
+ifeq ($(IDIOMA),es)
+DEFS += -DIDIOMA_UNICO_ES
+else ifeq ($(IDIOMA),en)
+DEFS += -DIDIOMA_UNICO_EN
+else ifneq ($(IDIOMA),dos)
+$(error IDIOMA tiene que ser es, en o dos - y es "$(IDIOMA)")
+endif
+
 # --- Includes ---
 INCLUDES  = -ICMSIS/Include
 INCLUDES += -ICMSIS/GD/GD32F4xx/Include
 INCLUDES += -IFirmware/Include
-INCLUDES += -IUser
+INCLUDES += -I$(USER_DIR) -IUser
 # CMSIS-DSP: PrivateInclude before Include isn't required, but keeping
 # both on the path matches upstream's own build files.
 INCLUDES += -ICMSIS/DSP/Include
@@ -91,7 +112,29 @@ INCLUDES += -ICMSIS/DSP/PrivateInclude
 # conocido contra el que comparar-, pero el firmware lleva en su lugar
 # User/mapa_vacio.c, con los dos simbolos a cero. Ver su cabecera.
 USER_EXCLUIR = User/mapa_datos.c
-C_SOURCES   = $(filter-out $(USER_EXCLUIR),$(wildcard User/*.c))
+#
+# DE DONDE SALEN LOS .c DE User - 10/12/2026.
+#
+# De User/, salvo en la imagen RUSA, que se compila de una COPIA
+# generada: tools/ru_traduce.py deja en build/ru_src/ el mismo arbol con
+# el ruso puesto donde va el espanol, y esa copia se compila con
+# IDIOMA_UNICO_ES como las demas.
+#
+# Asi no hay que tocar los 893 sitios donde esta el par de textos, ni
+# anadir una tercera ranura que al compilar se tiraria igual: la radio
+# lleva UN idioma por imagen desde el 16/11/2026, y esto respeta eso.
+#
+# USER_DIR tambien entra en INCLUDES, porque las tablas de textos que
+# viven en .h -los modos, las bandas- tienen que salir traducidas.
+USER_DIR   ?= User
+#
+# Y en la imagen RUSA, ademas, el codigo de la lluvia del arranque: son
+# 2.153 bytes y al cirilico le faltaban 976 para entrar en el chip de
+# 512 kB. splash_screen.c se queda en la lista -con SIN_LLUVIA su funcion
+# es vacia- porque main.c la llama; a los otros dos no los llama nadie
+# mas, asi que salen enteros.
+USER_EXCLUIR_DIR = $(USER_DIR)/mapa_datos.c $(RU_EXCLUIR)
+C_SOURCES   = $(filter-out $(USER_EXCLUIR_DIR),$(wildcard $(USER_DIR)/*.c))
 #
 # LA ETHERNET FUERA DEL BUILD, Y NO AHORRA NI UN BYTE - 07/10/2026.
 #
@@ -238,7 +281,20 @@ LDFLAGS  = $(MCUFLAGS) -specs=nano.specs -specs=nosys.specs -T$(LDSCRIPT) \
 #
 DEFS += $(DEFS_EXTRA)
 
-CFLAGS  = $(MCUFLAGS) $(DEFS) $(INCLUDES) -Wall -O2 -g3 -ffunction-sections -fdata-sections -fno-common
+#
+# UNA RENDIJA PARA MEDIR SIN TOCAR ESTO - 10/12/2026.
+#
+# CFLAGS_EXTRA va AL FINAL, o sea que gana: "make CFLAGS_EXTRA=-Os" compila
+# el arbol entero en -Os sin editar este fichero ni ensuciar el arbol.
+#
+# Existe porque la flash se acabo y la primera pregunta cuando eso pasa es
+# "cuanto da -Os", y hasta hoy contestarla obligaba a editar esta linea,
+# compilar, y acordarse de dejarla como estaba. Una medida que exige tocar
+# el fichero que mide es una medida que algun dia se queda puesta.
+#
+# NO cambia nada por omision: vacio, esto es la linea de siempre.
+#
+CFLAGS  = $(MCUFLAGS) $(DEFS) $(INCLUDES) -Wall -O2 -g3 -ffunction-sections -fdata-sections -fno-common $(CFLAGS_EXTRA)
 ASFLAGS = $(MCUFLAGS) -g3
 
 
@@ -248,7 +304,7 @@ OBJECTS += $(addprefix $(BUILD_DIR)/,$(notdir $(ASM_SOURCES:.S=.o)))
 vpath %.c $(sort $(dir $(C_SOURCES)))
 vpath %.S $(sort $(dir $(ASM_SOURCES)))
 
-.PHONY: all clean flash erase update470 dos comprueba comprueba-fw
+.PHONY: all clean flash erase update470 idiomas dos comprueba comprueba-fw
 
 all: $(BUILD_DIR)/$(TARGET).elf $(BUILD_DIR)/$(TARGET).hex $(BUILD_DIR)/$(TARGET).bin
 	$(SIZE) $(BUILD_DIR)/$(TARGET).elf
@@ -401,6 +457,127 @@ update470:
 	@python3 tools/comprueba_update.py update_470.bin
 	@python3 tools/ram_mapa.py build_470/firmware_470.map
 #
+# ======================================================================
+# LOS CUATRO: DOS CHIPS POR DOS IDIOMAS - 16/11/2026
+# ======================================================================
+#
+# Pedido por el dueño. La radio llevaba los dos idiomas dentro y elegia en
+# marcha, y eso costaba 16.784 bytes medidos de los 491.520 que caben. Con
+# 348 libres, eso ya no era un lujo que se pudiera pagar.
+#
+#   make idiomas   ->  450/UPD_ES.BIN   450/UPD_EN.BIN
+#                      470/UPD_ES.BIN   470/UPD_EN.BIN
+#
+# LOS NOMBRES SON LOS QUE VAN EN EL PINCHO, Y LAS CARPETAS SEPARAN EL CHIP.
+# Asi nadie renombra nada: se abre la carpeta de su chip, se copia el
+# fichero de su idioma y se reinicia. El cargador v2.20 acepta UPD_ES.BIN y
+# UPD_EN.BIN ademas de UPDATE.BIN -ver User/cargador.c-, y son 8.3 porque
+# ese cargador no lee nombres largos.
+#
+# Que cada carpeta tenga los dos nombres IGUALES no es un descuido: la
+# cabecera lleva la clave del chip, asi que una imagen del 470 metida en un
+# 450 la rechaza el cargador en vez de grabarla. El nombre no tiene que
+# distinguir lo que la cabecera ya distingue.
+#
+# Cada variante compila en SU directorio. Con uno solo, cambiar DEFS_EXTRA
+# no rehace nada -los .o estan al dia por fecha- y salen cuatro ficheros
+# identicos sin que nada falle. Ya paso al medirlo.
+#
+define IMAGEN_IDIOMA
+	@$(MAKE) BUILD_DIR=build_$(2)_$(1) TARGET=firmware_$(2)_$(1) \
+	         $(4) IDIOMA=dos DEFS_EXTRA="$(5) -DIDIOMA_UNICO_$(3)"
+	@mkdir -p $(2)
+	@python3 tools/cabecera.py build_$(2)_$(1)/firmware_$(2)_$(1).bin \
+	         $(2)/UPD_$(3).BIN $(6)
+	@python3 tools/comprueba_update.py $(2)/UPD_$(3).BIN
+endef
+
+#
+# LA IMAGEN EN RUSO - 10/12/2026, pedida por el dueño.
+# =====================================================================
+#
+# No es un idioma mas dentro del binario: es OTRO BINARIO, igual que el
+# ingles. Lo que cambia respecto a los otros dos es de donde salen los
+# .c -de la copia traducida, ver USER_DIR- y dos banderas:
+#
+#   IDIOMA_RU_GLIFOS  mete el tramo cirilico de la fuente en gfx2.c. Sin
+#                     ella, las imagenes espanola e inglesa salen
+#                     exactamente igual que antes: medido, gfx2.o pesa
+#                     5.034 bytes con y sin este trabajo.
+#   RU_FONT_PROFILE   3 por omision: las cuatro fuentes con sus propios
+#                     glifos. 2 y 1 escalan y ocupan menos.
+#
+# Y se compila con IDIOMA_UNICO_ES porque en la copia el ruso ESTA en la
+# ranura espanola. La radio sigue llevando un solo idioma por imagen.
+#
+define IMAGEN_RUSA
+	@python3 tools/ru_traduce.py build/ru_src
+	@$(MAKE) BUILD_DIR=build_$(1)_ru TARGET=firmware_$(1)_ru \
+	         USER_DIR=build/ru_src $(2) IDIOMA=dos \
+	         RU_EXCLUIR="build/ru_src/splash.c build/ru_src/splash_fuente.c build/ru_src/splash_screen.c" \
+	         DEFS_EXTRA="$(3) -DIDIOMA_UNICO_ES -DIDIOMA_RU_GLIFOS -DSIN_LLUVIA -DRU_FONT_PROFILE=$(RU_FONT_PROFILE)"
+	@mkdir -p $(1)
+	@python3 tools/cabecera.py build_$(1)_ru/firmware_$(1)_ru.bin \
+	         $(1)/UPD_RU.BIN $(4)
+	@python3 tools/comprueba_update.py $(1)/UPD_RU.BIN
+endef
+
+#
+# EL PERFIL DE FUENTE, UNO POR CHIP - 10/12/2026, y los dos MEDIDOS.
+#
+# En el 470 sobra sitio, asi que va el 3: las cuatro tipografias con sus
+# propios glifos cirilicos.
+#
+# En el 450 no cabe. Medido, con la lluvia del arranque ya fuera:
+#
+#     perfil 3   se pasa por 1.196 bytes
+#     perfil 2   se pasa por    76 bytes
+#     perfil 1   ENTRA, y sobran 1.180
+#
+# Setenta y seis bytes de diferencia y no se han ido a buscar a otro
+# sitio: se han mirado los tres perfiles en pantalla -sim/ru_texto.c- y a
+# 14 px la diferencia entre el 1 y el 3 no se ve. Recortar algo que si se
+# ve para ganar un trazo que no se nota seria el cambio al reves.
+#
+RU_FONT_PROFILE ?= 3
+
+.PHONY: ruso
+ruso:
+	$(call IMAGEN_RUSA,470,LDSCRIPT=GD32F470VG_FLASH.ld,-DCHIP_F470VG,--tope=1015808 --clave=" 470 RU")
+
+.PHONY: ruso450
+ruso450:
+	@$(MAKE) ruso450_ RU_FONT_PROFILE=$(RU_FONT_PROFILE_450)
+
+RU_FONT_PROFILE_450 ?= 1
+
+.PHONY: ruso450_
+ruso450_:
+	$(call IMAGEN_RUSA,450,,,--clave=" RU")
+
+.PHONY: idiomas
+#
+# *** Y CADA UNO CON SU CLAVE EN EL REGISTRO - 21/11/2026. ***
+#
+# tools/entregas.csv lleva UNA linea por clave, y la clave era solo el
+# chip. Desde que hay un binario por idioma eso son CUATRO binarios para
+# DOS lineas: el segundo de cada chip pisaba al primero y avisa_version()
+# gritaba "la V6.xx ya se genero con otro contenido" en TODAS las
+# entregas, siempre, porque efectivamente el EN no es el ES.
+#
+# Un aviso que salta siempre es un aviso que se deja de leer, y este es
+# justo el que tiene que seguir doliendo el dia que de verdad salgan dos
+# binarios distintos con la misma etiqueta. Asi que cada variante lleva su
+# clave: "V6.79", "V6.79 EN", "V6.79 470" y "V6.79 470 EN".
+#
+idiomas:
+	$(call IMAGEN_IDIOMA,es,450,ES,,,)
+	$(call IMAGEN_IDIOMA,en,450,EN,,,--clave=" EN")
+
+	$(call IMAGEN_IDIOMA,es,470,ES,LDSCRIPT=GD32F470VG_FLASH.ld,-DCHIP_F470VG,--tope=1015808 --clave=" 470")
+	$(call IMAGEN_IDIOMA,en,470,EN,LDSCRIPT=GD32F470VG_FLASH.ld,-DCHIP_F470VG,--tope=1015808 --clave=" 470 EN")
+
+#
 # Y SI SALE IGUAL QUE EL DE SIEMPRE, QUE LO DIGA.
 #
 # Hoy, con V5.02, los dos salen el MISMO fichero byte a byte. Tiene
@@ -414,6 +591,22 @@ update470:
 	@cmp -s update.bin update_470.bin \
 	  && echo "  (identico a update.bin: con esta version vale el mismo para los dos chips)" \
 	  || echo "  (DISTINTO de update.bin: este es el del chip de 1024 kB)"
+
+#
+# LAS SEIS IMAGENES DE UNA, Y EN SERIE - 10/12/2026.
+#
+# Dos chips por tres idiomas. En serie por lo mismo que "dos": las seis
+# escriben tools/entregas.csv entero, y con make -j se pisan.
+#
+# Lo que entrega: 450/UPD_ES.BIN, 450/UPD_EN.BIN, 450/UPD_RU.BIN y los
+# tres del 470. update.bin y update_470.bin siguen saliendo de "dos", que
+# es lo mismo que el ES de cada chip con otro nombre.
+#
+.PHONY: seis
+seis:
+	@$(MAKE) idiomas
+	@$(MAKE) ruso450
+	@$(MAKE) ruso
 
 #
 # LOS DOS, Y EN SERIE A PROPOSITO - 16/10/2026.
@@ -513,8 +706,12 @@ comprueba-fw:
 	@python3 tools/osci_check.py .
 	@python3 tools/tactil_check.py User/main.c
 	@python3 tools/panel_rama_check.py
+	@python3 tools/modrejilla_check.py User/main.c
+	@python3 tools/tabla_mod_check.py User
 	@python3 tools/repinta_check.py
 	@python3 tools/via_audio_check.py
+	@python3 tools/iq_vuelta_check.py .
+	@python3 tools/chf_ancho_check.py .
 	@python3 tools/escala_check.py
 	@python3 tools/sitios_check.py
 	@python3 tools/emisoras_check.py

@@ -664,6 +664,8 @@ def main():
     hasta = None
     ruta_hfcc = None
     ruta_axy = None
+    # Las balizas de VLF, que no vienen en EiBi. Ver tools/datos/vlf.txt.
+    ruta_vlf = os.path.join(aqui, 'datos', 'vlf.txt')
     i = 1
     while i < len(sys.argv):
         a = sys.argv[i]
@@ -692,6 +694,8 @@ def main():
                 ruta_hfcc = val
             elif a == '--aoki-xy':
                 ruta_axy = val
+            elif a == '--vlf':
+                ruta_vlf = val
             else:
                 print("  MAL: no conozco %s" % a)
                 return 1
@@ -715,10 +719,29 @@ def main():
         f['fuente'] = 'E'
         crudas.append(f)
     n_e = len(crudas)
+    #
+    # LAS BALIZAS DE VLF - 07/12/2026.
+    #
+    # Entran por el MISMO lector que EiBi porque el fichero esta escrito en
+    # sus columnas, asi que no hay un segundo formato que mantener. Van
+    # detras de EiBi y delante de Aoki, o sea con la misma prioridad que
+    # una utilitaria de EiBi: si algun dia EiBi trae una de estas, la que
+    # ya este gana y esto no mete un duplicado.
+    #
+    # Si el fichero no esta, no pasa nada: se sigue sin ellas. Es la misma
+    # regla que el resto de las listas (ver el LEEME de tools/datos).
+    #
+    n_v = 0
+    if ruta_vlf and os.path.exists(ruta_vlf):
+        for f in lee_eibi(ruta_vlf):
+            f['fuente'] = 'E'
+            crudas.append(f)
+            n_v += 1
     for f in lee_aoki(aoki):
         f['fuente'] = 'A'
         crudas.append(f)
-    print("  EiBi %d filas, Aoki %d filas" % (n_e, len(crudas) - n_e))
+    print("  EiBi %d filas, VLF %d, Aoki %d filas"
+          % (n_e, n_v, len(crudas) - n_e - n_v))
 
     ent = {}
     tirados = 0
@@ -1125,7 +1148,33 @@ def main():
     print("  tabla de frecuencias %6d B" % (8 * len(frec)))
     print("  entradas             %6d B" % (12 * len(filas)))
     print("  textos               %6d B" % (2 * n_txt + len(blob)))
-    print("  el reloj de la radio menos %d horas es UTC" % utc_h)
+    #
+    # Y LA TEMPORADA AL LADO, PORQUE ES LO QUE SE PUDRE - 30/11/2026.
+    #
+    # `horas_utc` es un numero que hay que cambiar a mano DOS VECES AL ANO
+    # y no hay nada que lo compruebe: depende del huso de quien arma el
+    # fichero, asi que esto no puede decidirlo solo. Lo que SI puede es
+    # poner los dos datos en el mismo renglon, que es lo que hace que una
+    # contradiccion se vea en vez de colarse.
+    #
+    # Los periodos de las temporadas coinciden exactamente con el horario
+    # de verano europeo, asi que para un fichero armado en Espana la A
+    # pide 2 y la B pide 1. Para otro huso, otro numero.
+    #
+    temporada = None
+    try:
+        cab = io.open(sys.argv[1], encoding='cp1252', errors='replace').read(200)
+        m = re.search(r'\bBC\s+([AB]\d{2})\b', cab)
+        if m:
+            temporada = m.group(1)
+    except IOError:
+        pass
+    if temporada:
+        print("  lista %s (%s), y el reloj de la radio menos %d horas es UTC"
+              % (temporada,
+                 "invierno" if temporada[0] == 'B' else "verano", utc_h))
+    else:
+        print("  el reloj de la radio menos %d horas es UTC" % utc_h)
     print("  %s: %d bytes (%.1f kB)" % (salida, total, total / 1024.0))
     return 0
 

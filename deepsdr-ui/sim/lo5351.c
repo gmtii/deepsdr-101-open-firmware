@@ -35,6 +35,7 @@
  * de donde sale.
  */
 #include "ms5351.h"
+#include "armonico.h"
 #include "i2c_bitbang.h"
 #include "rf_lpf.h"
 #include <stdio.h>
@@ -373,6 +374,80 @@ int main(void)
         di("y es el de mejor angulo entre los que lo dejan",
            mejor == por_omision, det);
         (void)esp_defecto;
+    }
+
+    /* ---------------------------------------------------------------- */
+    printf("\n  6. el armonico: la cuadratura va en el oscilador\n");
+    {
+        /*
+         * EN 70 cm EL OSCILADOR NO SE TOCA: SE LE DA LA VUELTA A LA FASE.
+         *
+         * El 3.er armonico sale con la banda lateral del reves, asi que
+         * lo que la endereza es poner los -90 grados en el OTRO canal:
+         * 3 x (-90) = -270 = +90 modulo 360. Se hace escribiendo el
+         * registro 165 a cero y el 166 al divisor, al reves que siempre.
+         *
+         * Y HAY UNA TRAMPA QUE ESTE BANCO EXISTE PARA CAZAR. El divisor es
+         * el MISMO a los dos lados -6 en 2 m y 6 en 70 cm-, asi que el
+         * centinela que evita reescribir los registros en cada clic no ve
+         * ningun cambio al cruzar. Por eso lleva dentro el estado del
+         * armonico y no solo el divisor (ver DIV_CLAVE en ms5351.c).
+         */
+        uint8_t f165_fund, f166_fund, f165_arm, f166_arm, f165_vuelta;
+        uint32_t lo_arm, dial_gemelo;
+
+        ms5351_armonico(0U);
+        ms5351_set_lo_freq(145476000UL);            /* 2 m */
+        f165_fund = s_reg[165]; f166_fund = s_reg[166];
+
+        ms5351_armonico(1U);
+        ms5351_set_lo_freq(146408666UL);            /* 70 cm por el x3 */
+        f165_arm = s_reg[165]; f166_arm = s_reg[166];
+
+        ms5351_armonico(0U);
+        ms5351_set_lo_freq(145476000UL);
+        f165_vuelta = s_reg[165];
+
+        snprintf(det, sizeof det, "165=%u 166=%u", f165_fund, f166_fund);
+        di("en el fundamental los -90 grados van en CLK0",
+           f165_fund != 0U && f166_fund == 0U, det);
+        snprintf(det, sizeof det, "165=%u 166=%u", f165_arm, f166_arm);
+        di("en el armonico se cambian de canal",
+           f165_arm == 0U && f166_arm == f165_fund, det);
+        snprintf(det, sizeof det, "165=%u", f165_vuelta);
+        di("y volviendo al fundamental se deshace", f165_vuelta == f165_fund, det);
+
+        /*
+         * EL CASO QUE SE COLABA: EL MISMO OSCILADOR A LOS DOS LADOS.
+         *
+         * En el fundamental el oscilador es dial - 24 kHz y en el armonico
+         * es un tercio de eso, asi que hay un dial de VHF que pide
+         * exactamente el mismo oscilador que un dial de 70 cm. Saltando de
+         * uno al otro, la guarda de main.c -"reprograma solo si el
+         * oscilador cambia"- no reprogramaba nada y la radio se quedaba en
+         * 70 cm con la cuadratura de 2 m. Aqui se comprueba que el gemelo
+         * existe, que es lo que obliga a que main.c mire tambien el
+         * armonico, y que el driver si reescribe las fases cuando se le
+         * pide el mismo numero de hercios con el armonico cambiado.
+         */
+        lo_arm = arm_rx_lo(439250000UL, 24000UL);
+        dial_gemelo = lo_arm + 24000UL;
+        snprintf(det, sizeof det, "dial %lu Hz pide el mismo LO %lu Hz",
+                 (unsigned long)dial_gemelo, (unsigned long)lo_arm);
+        di("hay un dial de VHF con el mismo oscilador que 439,250",
+           dial_gemelo <= 180000000UL && arm_rx_n(dial_gemelo) == 1U, det);
+
+        ms5351_armonico(0U);
+        ms5351_set_lo_freq(lo_arm);
+        f165_fund = s_reg[165]; f166_fund = s_reg[166];
+        ms5351_armonico(1U);
+        s_escrituras = 0U;
+        ms5351_set_lo_freq(lo_arm);                 /* los MISMOS hercios */
+        snprintf(det, sizeof det, "%lu escrituras, 165=%u 166=%u",
+                 (unsigned long)s_escrituras, s_reg[165], s_reg[166]);
+        di("y con los mismos hercios, cambiar de armonico SI reescribe",
+           s_escrituras > 0U && s_reg[165] == 0U && s_reg[166] == f165_fund, det);
+        ms5351_armonico(0U);
     }
 
     printf("\n  %s\n\n", fallos ? "*** HAY FALLOS ***" : "TODO CORRECTO");

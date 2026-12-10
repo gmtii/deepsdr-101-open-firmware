@@ -91,6 +91,84 @@ def tam(ruta):
         return None
 
 
+# Que fuentes manda sobre cada binario. Si el binario es mas viejo que
+# cualquiera de ellas, lo que se esta comprobando no es lo que hay.
+FUENTES = {
+    'update.bin':             [('User', ('.c', '.h')), ('', ('.ld',))],
+    'update_470.bin':         [('User', ('.c', '.h')), ('', ('.ld',))],
+    'customboot.bin':          [('boot', ('.c', '.h', '.ld'))],
+    'boot/customboot_470.bin': [('boot', ('.c', '.h', '.ld'))],
+}
+
+
+def boot_usa():
+    """
+    Los ficheros de User/ que el cargador enlaza DE VERDAD, sacados de su
+    propia lista de fuentes.
+
+    La primera version ponia User/ entero, y eso daba un falso aviso cada
+    vez que se tocaba main.c -que el cargador no enlaza-. Un guion que
+    salta cuando no toca se acaba ignorando, y entonces no sirve para lo
+    que se escribio.
+
+    Se lee de boot/reglas.mk en vez de escribirlo aqui para que no haya dos
+    listas que puedan separarse. De cada .c se mira tambien su .h.
+    """
+    rutas = []
+    try:
+        mk = open(os.path.join(RAIZ, 'boot', 'reglas.mk'),
+                  encoding='utf-8', errors='replace').read()
+    except OSError:
+        return rutas
+    for m in re.finditer(r'\$\(FW\)/User/([A-Za-z0-9_]+)\.c', mk):
+        for ext in ('.c', '.h'):
+            r = os.path.join('User', m.group(1) + ext)
+            if os.path.isfile(os.path.join(RAIZ, r)):
+                rutas.append(r)
+    return rutas
+
+
+def rancios():
+    """
+    LOS BINARIOS QUE SON MAS VIEJOS QUE SU PROPIO CODIGO - 16/11/2026.
+
+    *** ESTE GUION SE ESTABA MIRANDO A SI MISMO. *** Compara las cifras
+    escritas con los .bin del arbol, y los .bin del arbol llevaban desde
+    octubre. Resultado: el cargador del 470 crecio de 32.076 a 32.672 bytes
+    -de 692 bytes libres a 96- y las cifras escritas seguian diciendo que
+    sobraban 692. Se descubrio al tocarlo y no caber.
+
+    Comparar tamaños no sirve de nada si el fichero medido no es el que
+    sale del codigo de hoy. Esto no recompila -seria lentisimo dentro de
+    comprueba- pero dice cuando lo que hay es viejo, que es justo lo que
+    nadie estaba mirando.
+    """
+    malos = []
+    for binario, fuentes in sorted(FUENTES.items()):
+        rb = os.path.join(RAIZ, binario)
+        if not os.path.isfile(rb):
+            continue
+        t_bin = os.path.getmtime(rb)
+        peor, t_peor = None, 0.0
+        for r in (boot_usa() if 'customboot' in binario else []):
+            t = os.path.getmtime(os.path.join(RAIZ, r))
+            if t > t_peor:
+                peor, t_peor = r, t
+        for carpeta, exts in fuentes:
+            d = os.path.join(RAIZ, carpeta) if carpeta else RAIZ
+            if not os.path.isdir(d):
+                continue
+            for f in os.listdir(d):
+                if not f.endswith(exts):
+                    continue
+                t = os.path.getmtime(os.path.join(d, f))
+                if t > t_peor:
+                    peor, t_peor = os.path.join(carpeta, f) if carpeta else f, t
+        if peor is not None and t_peor > t_bin + 1.0:
+            malos.append((binario, peor))
+    return malos
+
+
 def ram_de(mapa):
     """(usado, tope) de un mapa, contados como los cuenta ram_mapa.py."""
     ruta = os.path.join(RAIZ, mapa)
@@ -378,6 +456,16 @@ def main():
 
     print('')
     print('LOS BLOQUES «Estado», CONTRA EL ENLAZADOR')
+
+    viejos = rancios()
+    if viejos:
+        for binario, fuente in viejos:
+            print('  %s es MAS VIEJO que %s' % (binario, fuente))
+        print('  Lo que se compara no es lo que sale del codigo de hoy:')
+        print('  recompila antes (make, make update470, make -C boot,')
+        print('  make -C boot f470). Ver rancios().   MAL')
+        return 1
+
     mal  = mira(ruta, d, lineas_buenas, arregla, 'README.md (publicado)')
     mal += mira(os.path.join(RAIZ, '..', 'docs', 'CAMBIOS.md'),
                 d, lineas_cuaderno, arregla, 'docs/CAMBIOS.md (el cuaderno)')

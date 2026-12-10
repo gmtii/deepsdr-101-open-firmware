@@ -112,10 +112,42 @@ void cw_process(const float *audio, uint32_t n);
  */
 uint8_t cw_get_char(char *out);
 
-/* Interruptor general, igual que rtty_set_enabled(). Apagado por
- * defecto; lo enciende el modo CW del selector de modos. */
+/*
+ * EL INTERRUPTOR TIENE TRES POSICIONES, NO DOS.
+ *
+ * Era 0/1, igual que rtty_set_enabled(), y encendia a la vez dos cosas
+ * que no tienen por que ir juntas: el paso banda estrecho de audio y el
+ * decodificador de Morse. Quien solo quiere OIR telegrafia -que es la
+ * mayoria- se llevaba ademas una tira de letras que casi nunca dice lo
+ * que suena, y que ademas cuesta tiempo de proceso.
+ *
+ *   0 = apagado
+ *   1 = paso banda de CW + decodificador (lo de siempre)
+ *   2 = paso banda de CW a secas, sin decodificador
+ *
+ * Y de ahi salen DOS preguntas distintas, que es el motivo de que haya
+ * dos funciones y no una:
+ *
+ *   cw_get_enabled()  cierto SOLO en el 1. La contesta todo lo que
+ *                     depende del DECODIFICADOR: alimentarlo, la chapa
+ *                     de palabras por minuto, el boton de aprendizaje,
+ *                     las rayas del tono detectado.
+ *
+ *   cw_get_mode()     devuelve la posicion (0, 1 o 2), o sea distinto de
+ *                     cero siempre que haga falta el FILTRO DE AUDIO de
+ *                     CW. La contesta todo lo que mira el sonido: que
+ *                     cascada corre, que ancho se ensena y se ajusta,
+ *                     donde cae el tono al sintonizar.
+ *
+ * Quien se equivoque de pregunta no rompe la compilacion, asi que cada
+ * llamada se eligio una a una. Apagado por defecto; las posiciones las
+ * ponen las dos filas de CW del selector de modos.
+ *
+ * Un valor fuera de 0..2 se trata como apagado.
+ */
 void cw_set_enabled(uint8_t on);
 uint8_t cw_get_enabled(void);
+uint8_t cw_get_mode(void);
 
 /*
  * Tono al que escucha el detector, en Hz. Es el tono que se quiere

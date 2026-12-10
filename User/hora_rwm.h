@@ -86,6 +86,13 @@ typedef struct {
 /* fs_hz = a cuantas muestras por segundo se va a llamar a rwm_feed(). */
 void rwm_init(float fs_hz);
 void rwm_feed(float muestra);
+/*
+ * La entrada por I y Q, que es la que usa la radio: filtra ANTES de
+ * detectar y por eso aguanta bastante mas ruido. Ver su comentario en el
+ * .c. rwm_feed() sigue existiendo porque es por donde entra la magnitud ya
+ * hecha, y es lo que miden los bancos de envolvente.
+ */
+void rwm_feed_iq(float i, float q);
 void rwm_info(rwm_info_t *out);
 
 /* Los milisegundos transcurridos desde el ultimo borde de minuto, para que

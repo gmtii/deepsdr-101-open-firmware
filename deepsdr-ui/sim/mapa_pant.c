@@ -563,27 +563,43 @@ int main(void)
         int16_t y;
 
         mapa_pon(&c, 0, RADIO_Y, 800, RADIO_H);
-        y = (int16_t)(c.y + c.h - 8 - MAPA_MZ_LADO / 2);
+        /*
+         * 05/12/2026: los dos mandos se mudaron ARRIBA A LA DERECHA, por
+         * el usuario. Antes vivian abajo a la izquierda, donde la ficha
+         * del elegido les tenia que dejar sitio; arriba el mapa esta
+         * vacio y la ficha coge el ancho entero.
+         */
+        y = (int16_t)(c.y + 8 + MAPA_MZ_LADO / 2);
         /*
          * 30/09/2026: el orden se invirtio por el usuario - el MENOS a la
          * izquierda y el MAS a la derecha, como en ui_det.c, en la pantalla
          * de QTH y en cualquier escala. Este banco defendia el orden viejo
          * y fallo al cambiarlo, que es justo lo que tenia que hacer: el
          * dibujo y el toque salen de la misma mz_x(), asi que si alguien
-         * invierte uno solo, esto lo canta.
+         * invierte uno solo, esto lo canta. SIGUE VALIENDO despues de la
+         * mudanza: la pareja se cuenta desde el borde derecho, pero el mas
+         * sigue siendo el de mas a la derecha de los dos.
          */
-        exige(mapa_zoom_hit(&c, (int16_t)(c.x + 8 + MAPA_MZ_LADO / 2), y) == 2U,
-              "el de abajo a la izquierda del todo ALEJA");
-        exige(mapa_zoom_hit(&c, (int16_t)(c.x + 8 + MAPA_MZ_LADO + 8
-                                          + MAPA_MZ_LADO / 2), y) == 1U,
-              "y el de al lado ACERCA");
+        exige(mapa_zoom_hit(&c, (int16_t)(c.x + c.w - 8 - MAPA_MZ_LADO / 2), y) == 1U,
+              "el de arriba a la derecha del todo ACERCA");
+        exige(mapa_zoom_hit(&c, (int16_t)(c.x + c.w - 8 - MAPA_MZ_LADO - 8
+                                          - MAPA_MZ_LADO / 2), y) == 2U,
+              "y el de al lado ALEJA");
         exige(mapa_zoom_hit(&c, (int16_t)(c.x + c.w / 2), (int16_t)(c.y + c.h / 2)) == 0U,
               "en medio del mapa no hay mando: eso es arrastrar");
-        exige(mapa_zoom_hit(&c, (int16_t)(c.x + 8 + MAPA_MZ_LADO / 2),
-                            (int16_t)(c.y + 20)) == 0U,
-              "ni arriba del todo, aunque coincida la columna");
+        exige(mapa_zoom_hit(&c, (int16_t)(c.x + c.w - 8 - MAPA_MZ_LADO / 2),
+                            (int16_t)(c.y + c.h - 20)) == 0U,
+              "ni abajo del todo, aunque coincida la columna");
+        /*
+         * Y QUE NO PISEN LA FICHA DEL ELEGIDO, que es por lo que se han
+         * mudado: la ficha ocupa la franja de abajo entera desde el
+         * 05/12/2026 y los mandos tienen que quedar por encima de ella.
+         */
+        exige((int16_t)(c.y + 8 + MAPA_MZ_LADO)
+              < (int16_t)(c.y + c.h - 8 - 76),
+              "los mandos quedan por encima de la ficha");
         /* Y que quepan dentro del mapa: un mando medio fuera no se toca. */
-        exige((int16_t)(c.y + c.h - 8 - MAPA_MZ_LADO) >= c.y
+        exige((int16_t)(c.y + 8 + MAPA_MZ_LADO) <= (int16_t)(c.y + c.h)
               && (int16_t)(8 + 2 * MAPA_MZ_LADO + 8) < c.w,
               "los dos caben dentro del hueco");
     }

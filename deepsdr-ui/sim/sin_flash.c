@@ -55,6 +55,14 @@ unsigned char spi_flash_async_save_en_vuelo(void) { return 0; }
 
 /* --- la tabla de paises --- */
 const char *dxcc_pais(const char *indicativo) { (void)indicativo; return 0; }
+/*
+ * Y la vuelta, que ft8_modo.c usa desde el 05/12/2026 para sacar la
+ * bandera del renglon. Aqui tampoco hay tabla, asi que "ningun pais": eso
+ * es lo que este banco quiere probar, que un renglon sin pais no rompe
+ * nada. 0xFF es DXCC_SIN_PAIS; no se incluye dxcc.h por lo mismo que
+ * arriba.
+ */
+unsigned char dxcc_de_nombre(const char *nombre) { (void)nombre; return 0xFFU; }
 
 /* --- el reloj: fijo, como en sim/rtc_sim.c y por lo mismo (un banco cuya
  * salida cambia sola cada minuto no se puede comparar con el de ayer). Se

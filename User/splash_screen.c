@@ -46,6 +46,28 @@ static uint32_t ahora_ms(void)
     return g_msticks;
 }
 
+/*
+ * Y EN LA IMAGEN RUSA NO HAY LLUVIA - 10/12/2026.
+ *
+ * No por capricho: el cirilico no cabe en el chip de 512 kB sin sacar
+ * algo, y esto es lo unico suelto del tamano que hace falta. Medido:
+ * splash.c, splash_fuente.c y este fichero suman 2.153 bytes de CODIGO, y
+ * a la imagen rusa le faltaban 976.
+ *
+ * OJO CON LA CUENTA, QUE YO MISMO LA DI MAL: la FUENTE de la lluvia
+ * -font_rain_16, 5.592 bytes- ya NO esta en el binario desde la V6.93,
+ * vive en BD.BIN. Lo que se quita aqui es el codigo que la anima, no la
+ * fuente.
+ *
+ * Solo afecta a la imagen rusa. La espanola y la inglesa arrancan con su
+ * lluvia como siempre.
+ */
+#ifdef SIN_LLUVIA
+
+void splash_screen_draw(void) { }
+
+#else
+
 void splash_screen_draw(void)
 {
     gfx2_font_t  fuente;
@@ -68,3 +90,5 @@ void splash_screen_draw(void)
     waterfall_presta(0U);
     waterfall_init();   /* devolverlo es dejarlo con pixeles otra vez */
 }
+
+#endif /* SIN_LLUVIA */

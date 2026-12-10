@@ -1,14 +1,15 @@
 /* GENERADO por tools/gen_modos.py desde User/main.c - no editar. */
-#define MODO_TABLA_FAMS 4
+#define MODO_TABLA_FAMS 5
 #define MODO_TABLA_IDIOMAS 2   /* 0 = espanol, 1 = ingles */
 static const char *const k_modo_fam_nombres[MODO_TABLA_FAMS][MODO_TABLA_IDIOMAS] = {
     { "Analógico", "Analogue" },
     { "Digital", "Digital" },
     { "Imágenes", "Images" },
-    { "Aeronáutica", "Aeronautical" },
+    { "Varios", "Misc" },
+    { "Módulos", "Modules" },
 };
 
-#define MODO_TABLA_N 30
+#define MODO_TABLA_N 32
 static const struct { const char *label;
                      const char *desc[MODO_TABLA_IDIOMAS]; int fam;
                      const char *demod; }
@@ -22,6 +23,7 @@ static const struct { const char *label;
     { "NFM", { "FM estrecha", "Narrow FM" }, 0, "DEMOD_MODE_NFM" },
     { "WFM", { "FM ancha", "Wide FM" }, 0, "DEMOD_MODE_WFM" },
     { "SCAN", { "Escáner de tramo", "Band scanner" }, 0, "DEMOD_MODE_NFM" },
+    { "CW", { "Sin decodificador", "Audio only" }, 0, "DEMOD_MODE_USB" },
     { "CW", { "Telegrafía Morse", "Morse telegraphy" }, 1, "DEMOD_MODE_USB" },
     { "RTTY-L", { "Teletipo en LSB", "Teletype on LSB" }, 1, "DEMOD_MODE_LSB" },
     { "RTTY-U", { "Teletipo en USB", "Teletype on USB" }, 1, "DEMOD_MODE_USB" },
@@ -43,4 +45,5 @@ static const struct { const char *label;
     { "JTTY", { "Teletipo digital", "Digital teletype" }, 1, "DEMOD_MODE_USB" },
     { "STANAG", { "Módem naval OTAN", "NATO naval modem" }, 1, "DEMOD_MODE_USB" },
     { "IDENT", { "¿Qué señal es?", "What signal is this?" }, 1, "DEMOD_MODE_USB" },
+    { "NCDXF", { "Propagación", "Propagation" }, 3, "DEMOD_MODE_USB" },
 };

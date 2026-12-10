@@ -233,8 +233,13 @@ def mira_los_binarios(raiz):
     txt = open(readme, encoding='utf-8', errors='replace').read()
 
     # «`update.bin` 470.328 B CRC `90681EDF`» y su version inglesa con coma.
+    #
+    # Y desde el 16/11/2026, las cuatro imagenes de idioma: 450/UPD_ES.BIN y
+    # companeras. Los nombres viejos siguen reconociendose porque el
+    # cargador los sigue aceptando y el banco del cargador los usa.
     pares = re.findall(
-        r'`(update(?:_470)?\.bin)`\s+([\d.,]+)\s*B\s+CRC\s+`([0-9A-Fa-f]{8})`',
+        r'`((?:450|470)/UPD_(?:ES|EN)\.BIN'
+        r'|update(?:_470)?\.bin)`\s+([\d.,]+)\s*B\s+CRC\s+`([0-9A-Fa-f]{8})`',
         txt)
     if not pares:
         print('  el README no anuncia ningun binario con tamaño y CRC   MAL')

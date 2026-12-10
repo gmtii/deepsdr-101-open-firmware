@@ -66,6 +66,9 @@ void    dcf77_feed(float m)
     }
 }
 float   dcf77_fase_iq(float i, float q) { (void)i; (void)q; return 0.0f; }
+/* Este banco va por envolvente, asi que la entrada de I/Q no se usa: esta
+ * para que enlace. Ver dcf77_feed_iq() en dcf77.c. */
+void    dcf77_feed_iq(float i, float q) { (void)i; (void)q; }
 uint8_t dcf77_usa_fase(hora_emisora_t e) { (void)e; return 0u; }
 uint8_t dcf77_submuestras(hora_emisora_t e) { (void)e; return 1u; }
 hora_emisora_t dcf77_emisora(void) { return (hora_emisora_t)0; }

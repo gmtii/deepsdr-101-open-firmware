@@ -45,6 +45,9 @@
 #include "rtc_hw.h"
 void rtc_hw_get(rtc_hw_datetime_t *o) { if (o) { memset(o, 0, sizeof *o); } }
 const char *dxcc_pais(const char *ind) { (void)ind; return 0; }
+/* Y la vuelta, que ft8_modo.c usa desde el 05/12/2026 para sacar la
+ * bandera de cada renglon. Sin tabla no hay pais: 0xFF es DXCC_SIN_PAIS. */
+unsigned char dxcc_de_nombre(const char *nombre) { (void)nombre; return 0xFFU; }
 const float *ft8_waterfall_get(void) { return 0; }
 int  ftx_find_candidates(void *a, void *b, int c) { (void)a; (void)b; (void)c; return 0; }
 /* Y la del gancho, que es la que llama ft8_decoder.c desde el 02/11/2026.

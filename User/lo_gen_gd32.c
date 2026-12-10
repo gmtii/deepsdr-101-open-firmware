@@ -195,7 +195,19 @@ uint8_t lo_gen_gd32_set_freq(uint32_t freq_hz)
     arr -= 1U; /* ARR register value = counter_period_counts - 1 */
     half = (arr + 1U) / 2U; /* quarter of the OUTPUT period, in counts - CH2's offset from CH1 */
 
-    if (!s_running) {
+    /*
+     * EL ARRANQUE COMPLETO, TAMBIEN AL SALIR DEL DIRECTO - 07/12/2026.
+     *
+     * Ponia `if (!s_running)`, que era exacto mientras los estados fueran
+     * dos: parado o corriendo. Con lo_gen_gd32_directo() hay un tercero, en
+     * el que las patillas estan en MODO SALIDA con un nivel fijo y no en
+     * funcion alternativa. Con la comprobacion vieja, volver del directo a
+     * una frecuencia normal se iba por la rama de resintonia: reprogramaba
+     * el temporizador y dejaba PA6/PA7 como salidas de proposito general, o
+     * sea el oscilador corriendo hacia dentro del chip y las patillas
+     * quietas. La radio se quedaria muda sin que nada fallase.
+     */
+    if (s_running != 1U) {
         timer_parameter_struct timer_init_struct;
         timer_oc_parameter_struct oc_init_struct;
 
@@ -290,6 +302,63 @@ uint8_t lo_gen_gd32_set_freq(uint32_t freq_hz)
     debug_print_dec("lo_gen_gd32: ARR", arr);
     debug_print_dec("lo_gen_gd32: Hz de verdad", s_real_hz);
     return 1U;
+}
+
+/*
+ * LAS DOS PATILLAS QUIETAS, PARA EL MUESTREO DIRECTO - 07/12/2026.
+ *
+ * Esto no es una frecuencia: es una POSICION DE INTERRUPTOR. Para el
+ * temporizador y deja PA6 y PA7 como salidas de proposito general con el
+ * nivel que digan los dos bits de `estado` -bit 0 a PA6, bit 1 a PA7-. Con
+ * el reloj parado los interruptores del mezclador dejan de conmutar, no hay
+ * mezcla, y la antena llega al convertidor tal cual. Ver User/vlf.h.
+ *
+ * EL ORDEN DEL NIVEL IMPORTA Y POR ESO ESTA ESCRITO ASI: primero se bajan
+ * las dos, luego se sube la que toque, y SOLO DESPUES se pasan a modo
+ * salida. Al reves habria una ventana -corta, pero real- en la que las dos
+ * patillas estarian excitando el nodo con el nivel que hubiera quedado del
+ * ciclo anterior del temporizador.
+ *
+ * EL QUE LLAME TIENE QUE HABER APAGADO ANTES EL MS5351. PA6/PA7 van a las
+ * MISMAS mallas fisicas que CLK0/CLK1 del MS5351, a traves de dos
+ * resistencias de 100 ohmios. Si el MS5351 sigue excitando esas lineas y
+ * aqui se pone una salida fija encima, quedan dos excitadores peleandose
+ * por el mismo nodo a traves de 100 ohmios: eso es corriente por nada, el
+ * nivel que llegue al mezclador no es ninguno de los dos, y no hay forma de
+ * saber desde el firmware que esta pasando. La secuencia buena es la que ya
+ * usa apply_lo_tune() en main.c para cruzar a este generador: llamar a
+ * ms5351_lo_disable() y, SI DEVUELVE CERO, no seguir.
+ *
+ * NO SE SABE CUAL DE LAS CUATRO ES LA BUENA EN ESTA PLACA, y no se puede
+ * averiguar leyendo: depende de como esten cableados los interruptores del
+ * mezclador y de en que sentido conduzcan sin reloj. Las cuatro quedan
+ * accesibles a proposito, para recorrerlas con una antena puesta.
+ */
+void lo_gen_gd32_directo(uint8_t estado)
+{
+    lo_gen_gd32_stop();
+
+    gpio_bit_reset(GPIOA, GPIO_PIN_6 | GPIO_PIN_7);
+    if ((estado & 1U) != 0U) { gpio_bit_set(GPIOA, GPIO_PIN_6); }
+    if ((estado & 2U) != 0U) { gpio_bit_set(GPIOA, GPIO_PIN_7); }
+
+    /* 2 MHz basta de sobra para un nivel que no cambia, y es el flanco mas
+     * suave que ofrece el chip: menos ruido inyectado en el nodo del
+     * mezclador en el instante del cambio. */
+    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_2MHZ,
+                            GPIO_PIN_6 | GPIO_PIN_7);
+    gpio_mode_set(GPIOA, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE,
+                  GPIO_PIN_6 | GPIO_PIN_7);
+
+    s_running = 2U;
+    s_real_hz = 0UL;
+    s_pedido_hz = 0UL;
+    debug_print_dec("lo_gen_gd32: directo, PA6/PA7 fijas, estado", estado);
+}
+
+uint8_t lo_gen_gd32_directo_puesto(void)
+{
+    return (uint8_t)(s_running == 2U);
 }
 
 void lo_gen_gd32_stop(void)

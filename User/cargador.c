@@ -190,10 +190,45 @@ _Static_assert(CARGA_BORRA_HASTA == 0x08080000UL,
  * antes en el volumen ya no lo mira nadie. No molesta -no se graba ni se
  * borra- pero ocupa su sitio hasta que se borre a mano por USB.
  */
-static const char k_nombre[8] = { 'U','P','D','A','T','E',' ',' ' };
-#define K_NOMBRE_DIR  "UPDATE  BIN"   /* los 8+3 seguidos, como en el directorio */
-_Static_assert(sizeof(K_NOMBRE_DIR) == 12, "el nombre del directorio son 11 caracteres");
-static const char k_ext[3]    = { 'B','I','N' };
+/*
+ * LOS TRES NOMBRES QUE SE ACEPTAN, EN ORDEN DE PREFERENCIA - 16/11/2026.
+ *
+ * Pedido por el dueño al partir el firmware en un binario por idioma. Con
+ * dos imagenes distintas, obligar a renombrar las dos a UPDATE.BIN es una
+ * invitacion a grabar la que no es, y el sintoma -una radio en un idioma
+ * que no lees- es de los peores que hay.
+ *
+ * *** UPDATE.BIN SE QUEDA, Y VA EL PRIMERO. *** No es nostalgia: un
+ * cargador viejo solo conoce ese nombre, asi que si las imagenes nuevas se
+ * llamaran SOLO de otra forma, quien no hubiera actualizado el cargador se
+ * quedaria sin poder actualizar nada - y actualizar el cargador es
+ * justamente la operacion que puede dejar la radio muerta. Los nombres
+ * nuevos se SUMAN, nunca sustituyen.
+ *
+ * Y SON 8.3 A PROPOSITO: este cargador se salta las entradas de nombre
+ * largo -ver el bucle de cargador_busca_update()- porque leer LFN cuesta
+ * codigo que aqui no sobra. "update_es.bin" son nueve caracteres antes del
+ * punto, asi que en el directorio quedaria como UPDATE~1.BIN y no lo
+ * encontraria nadie. "UPD_ES" son seis, que con dos espacios hacen los
+ * ocho que pide el directorio, igual que "UPDATE".
+ *
+ * SI HAY MAS DE UNO EN EL DISCO gana el primero de esta lista, no el
+ * primero del directorio: el orden del directorio depende de en que orden
+ * los copiara Windows y eso no lo controla nadie. Asi la regla se puede
+ * escribir en el manual y se cumple siempre.
+ */
+#define K_NOMBRE_LARGO 11U            /* 8 de nombre + 3 de extension */
+static const char k_nombres[][K_NOMBRE_LARGO + 1U] = {
+    "UPDATE  BIN",
+    "UPD_ES  BIN",
+    "UPD_EN  BIN"
+};
+#define K_NOMBRES_N  (sizeof k_nombres / sizeof k_nombres[0])
+_Static_assert(sizeof k_nombres[0] == 12, "el nombre del directorio son 11 caracteres");
+
+/* Cual de los tres se encontro. Lo pone cargador_busca_update() y lo usa el
+ * borrado de despues: hay que borrar EL QUE SE GRABO, no otro. */
+static uint8_t s_cual;
 
 static uint8_t  s_buf[SECTOR_BYTES];
 static uint32_t s_grabados;
@@ -262,7 +297,8 @@ static uint16_t fat_siguiente(uint32_t cluster)
  * cuelan-. El raiz tiene 32 sectores, no uno: un fichero copiado desde
  * Windows a un volumen con historia cae mas adelante.
  */
-uint32_t cargador_busca_update(uint32_t *primer_cluster)
+/* Busca UN nombre. Devuelve su tamaño, o 0 si no esta. */
+static uint32_t busca_uno(const char *n11, uint32_t *primer_cluster)
 {
     uint32_t sect, i;
     uint32_t sectores_raiz;
@@ -279,12 +315,33 @@ uint32_t cargador_busca_update(uint32_t *primer_cluster)
             if (e[0] == 0xE5U)            { continue; }    /* borrada */
             if ((e[11] & 0x0FU) == 0x0FU) { continue; }    /* nombre largo */
             if ((e[11] & 0x08U) != 0U)    { continue; }    /* etiqueta */
-            if (memcmp(e, K_NOMBRE_DIR, 11) != 0) { continue; }
+            if (memcmp(e, n11, K_NOMBRE_LARGO) != 0) { continue; }
 
             *primer_cluster = (uint32_t)e[26] | ((uint32_t)e[27] << 8);
             return (uint32_t)e[28] | ((uint32_t)e[29] << 8)
                  | ((uint32_t)e[30] << 16) | ((uint32_t)e[31] << 24);
         }
+    }
+    return 0U;
+}
+
+/*
+ * Y los tres, EN EL ORDEN DE k_nombres[] y no en el del directorio.
+ *
+ * Una pasada por nombre y no una sola pasada quedandose con el mejor: la
+ * version de una pasada hay que contarla con tres variables vivas y salio
+ * 708 bytes mas grande, que en un cargador con 760 libres no es un detalle
+ * de estilo. Leer el directorio tres veces son 96 lecturas de sector por
+ * SPI UNA VEZ, al arrancar, y no se nota.
+ */
+uint32_t cargador_busca_update(uint32_t *primer_cluster)
+{
+    uint32_t k;
+
+    for (k = 0U; k < K_NOMBRES_N; k++) {
+        uint32_t tam = busca_uno(k_nombres[k], primer_cluster);
+
+        if (tam != 0U) { s_cual = (uint8_t)k; return tam; }
     }
     return 0U;
 }
@@ -568,7 +625,11 @@ carga_r_t cargador_arranca(const carga_fmc_t *fmc)
          * esto, el clon pasaria todas las pruebas del banco y luego, en la
          * placa, regrabaria 320 kB cada vez que se enciende.
          */
-        (void)spi_flash_fichero_borra(k_nombre, k_ext);
+        /* El que se grabo, no "UPDATE  BIN" a palo seco: si el usuario
+         * copio UPD_ES.BIN, borrar otro nombre dejaria el fichero puesto y
+         * la radio se regrabaria en cada arranque. */
+        (void)spi_flash_fichero_borra(&k_nombres[s_cual][0],
+                                      &k_nombres[s_cual][8]);
     }
 
     if (cargador_imagen_vale(fmc, &porque)) {

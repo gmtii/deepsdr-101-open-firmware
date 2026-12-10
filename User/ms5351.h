@@ -189,6 +189,54 @@ uint8_t ms5351_tune_captured(void);
 uint8_t ms5351_set_lo_freq(uint32_t freq_hz);
 
 /*
+ * LA VUELTA DE LA BANDA LATERAL DEL TERCER ARMONICO, EN EL CHIP.
+ * 07/12/2026.
+ * ======================================================================
+ *
+ * Por encima de 180 MHz la radio recibe por el TERCER ARMONICO del
+ * oscilador -ver "RECIBIR *POR* EL ARMONICO" en armonico.h-, y ahi la
+ * banda lateral sale invertida: en USB se oye LSB y la cascada corre al
+ * reves. Con esto puesto, el que se da la vuelta es EL OSCILADOR.
+ *
+ * COMO. La cuadratura se hace poniendo el divisor en el registro de fase
+ * de UNO de los dos relojes y cero en el del otro; eso son +90 grados.
+ * Intercambiando los dos registros salen -90, y en el tercer armonico
+ * 3 x (-90) = -270, que es +90 modulo 360. O sea: por el armonico, el
+ * par I/Q que sale del mezclador esta en la misma cuadratura que en
+ * cualquier otra banda.
+ *
+ * Y POR ESO NADA AGUAS ABAJO SE ENTERA, que es la razon entera de que
+ * esto viva aqui y no en el camino de las muestras. El espectro, el
+ * demodulador, los dos lazos de continua y los dos correctores de I/Q
+ * siguen viendo los carriles fisicos igual que en 20 metros: no hay
+ * ninguna bandera que tres sitios distintos tengan que leer igual, ni un
+ * dominio "espejado" del que haya que avisar al que aprende. Otra version
+ * de este firmware lo hacia cambiando I por Q en las muestras, y eso
+ * obligaba a que el panorama, los dos bucles de la interrupcion y el
+ * estimador del corrector se pusieran de acuerdo entre ellos.
+ *
+ * POR QUE UN AJUSTE APARTE Y NO EL CENTRO DE RADIOFRECUENCIA. La otra
+ * forma era que ms5351_set_lo_freq() recibiera los 439,2 MHz y dividiera
+ * entre tres dentro. Se ha descartado: quien llama aqui le pasa el
+ * OSCILADOR -lo hacen main.c, el generador del GD32 y cinco bancos del
+ * simulador-, y s_lo_hz, que es el numero del que cuelgan la regla del
+ * panorama, la fila de armonicos y el desplazamiento del demodulador,
+ * tendria que cambiar de significado con ellos. Ademas el unico premio
+ * que traia -que rf_lpf_select() acertara el filtro desde dentro- ya esta
+ * cobrado por otra puerta: rf_lpf_zona_arm(), que es exactamente este
+ * mismo ajuste en el modulo de al lado y por el mismo motivo.
+ *
+ * Lo llama quien mueve el dial, que es el unico que sabe en que zona esta
+ * la sintonia: desde el oscilador solo no se puede saber, porque 146,4
+ * MHz son 2 metros o son 70 cm por el armonico y es el mismo numero.
+ *
+ * NO HACE FALTA SINTONIZAR DE NUEVO A MANO despues de esto: el estado va
+ * DENTRO del centinela que decide si hay que reescribir las fases, asi
+ * que la siguiente sintonia las rehace sola. Ver s_last_div en ms5351.c.
+ */
+void ms5351_armonico(uint8_t on);
+
+/*
  * LA FILA DE DIAGNOSTICO DE LA CUADRATURA - 06/10/2026.
  *
  * Pedido por el usuario. Son imagenes: cada

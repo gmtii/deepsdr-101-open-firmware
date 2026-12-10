@@ -75,6 +75,9 @@ void rtc_hw_get(rtc_hw_datetime_t *o)
 }
 bool rtc_hw_has_ever_synced(void) { return true; }
 const char *dxcc_pais(const char *ind) { (void)ind; return 0; }
+/* Y la vuelta, que ft8_modo.c usa desde el 05/12/2026 para sacar la
+ * bandera de cada renglon. Sin tabla no hay pais: 0xFF es DXCC_SIN_PAIS. */
+unsigned char dxcc_de_nombre(const char *nombre) { (void)nombre; return 0xFFU; }
 
 static int fallos = 0;
 

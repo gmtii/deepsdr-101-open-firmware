@@ -22,6 +22,7 @@
 #include "gfx2.h"
 #include "font_ui_14b.h"
 #include "ui_digi.h"
+#include "bandera.h"
 #include "palette.h"
 #include <stdio.h>
 #include <string.h>
@@ -156,8 +157,18 @@ int main(void)
          */
         int16_t x_km   = ui_digi_cols_ft8[UI_DIGI_COLS_FT8_N - 2];
         int16_t x_pais = ui_digi_cols_ft8[UI_DIGI_COLS_FT8_N - 1];
-        int hueco = (int)(-x_pais) - (int)(-x_km);
-        int peor = 0, vacios = 0;
+        /*
+         * EL HUECO, MENOS LO QUE SE LLEVA LA BANDERA - 05/12/2026.
+         *
+         * Desde hoy la columna del pais pinta el nombre Y DETRAS LA
+         * BANDERA, los dos pegados a la derecha (ver UDG_BAN_HUECO en
+         * ui_digi.c). O sea que al nombre le quedan 28 px menos de los que
+         * mide la columna, y medir contra la columna entera seria aprobar
+         * un reparto en el que el nombre mas largo se mete debajo de la
+         * bandera. Eso no se ve con los nombres cortos.
+         */
+        int hueco = (int)(-x_pais) - (int)(-x_km) - (int)(BANDERA_ANCHO + 4);
+        int peor = 0, vacios = 0, descuadres = 0;
         const char *peor_n = "";
         unsigned j;
         int l;
@@ -181,6 +192,19 @@ int main(void)
                 if (nom == 0 || nom[0] == '\0') { vacios++; continue; }
                 w = gfx2_text_w(nom, &font_ui_14b);
                 if (w > peor) { peor = w; peor_n = nom; }
+                /*
+                 * Y QUE EL CAMINO DE VUELTA LLEVE AL MISMO SITIO.
+                 *
+                 * La lista de FT8 guarda el renglon ya escrito y saca la
+                 * bandera del NOMBRE que lleva dentro, con
+                 * dxcc_de_nombre(). Si esa vuelta no da el mismo indice
+                 * que dxcc_indice(), la bandera no es la del nombre que
+                 * esta al lado - y eso es un fallo que no se ve mirando,
+                 * porque sale una bandera creible junto a un nombre
+                 * correcto. Se comprueba en LOS DOS IDIOMAS: los nombres
+                 * cambian, el indice no.
+                 */
+                if (dxcc_de_nombre(nom) != dxcc_indice(ind)) { descuadres++; }
             }
         }
         idioma_pon(IDIOMA_ES);
@@ -189,6 +213,12 @@ int main(void)
                dxcc_cuantos(), (int)IDIOMA_N, hueco, peor_n, peor);
         pasa("ningun prefijo se queda sin nombre en ningun idioma", vacios == 0);
         pasa("todos los nombres caben en la columna, en los dos idiomas", peor <= hueco);
+        pasa("del nombre se vuelve al mismo pais, en los dos idiomas",
+             descuadres == 0);
+        pasa("un nombre que no esta en la tabla no devuelve ningun pais",
+             dxcc_de_nombre("Pais Que No Existe") == DXCC_SIN_PAIS
+             && dxcc_de_nombre("") == DXCC_SIN_PAIS
+             && dxcc_de_nombre(0) == DXCC_SIN_PAIS);
     }
 
     printf("\n  %s\n", fallos ? "HAY FALLOS" : "TODO CORRECTO (0 fallos)");

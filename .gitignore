@@ -4,6 +4,14 @@
 # arm-none-eabi-gcc.
 build/
 build_470/
+# Una carpeta por chip y por idioma, que salen de 'make seis'. Son 47 MB
+# cada una y se rehacen solas; lo que se entrega son los .BIN de 450/ y 470/.
+build_450_es/
+build_450_en/
+build_450_ru/
+build_470_es/
+build_470_en/
+build_470_ru/
 *.o
 *.d
 *.elf
@@ -13,6 +21,25 @@ boot/*.map
 
 # El simulador escribe aqui sus PNG y sus ejecutables.
 out/
+
+# LO QUE SALE DE MEDIR, QUE NO ES FUENTE - 10/12/2026.
+#
+# tools/cat_vuelta.ps1 deja un CSV por tirada, con la fecha en el nombre.
+# Son la MEDIDA, no el programa: valen para mirarlos ese dia y no para que
+# el repositorio se los lleve uno detras de otro.
+tools/vuelta_*.csv
+
+# El que arma BD.BIN, que sale de tools/emisoras_pack.py. El que de verdad
+# se usa esta en deepsdr-ui/datos/ y ese si va.
+tools/datos/EMISORAS.BIN
+
+# LAS COPIAS DE RESCATE, QUE SON DEL DUENO DE LA RADIO Y NO DEL PROYECTO.
+#
+# Binarios viejos que se saben buenos, para volver atras si una version
+# deja la radio muda. Cada uno es de un dia concreto y no se regeneran
+# desde esta fuente: el sitio donde tienen que estar es su disco, no el
+# repositorio. Si alguna vez hay que publicar uno, se saca a mano.
+rescate/
 
 # Lo que deja el sistema operativo por su cuenta.
 .DS_Store

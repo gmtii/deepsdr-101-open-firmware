@@ -130,7 +130,64 @@ void ms5351_set_xtal_hz(uint32_t xtal_hz)
 #define DIV_MAX          126U
 #define DIV_MIN          4U
 
-static uint32_t s_last_div = 0; /* 0 = never tuned -> force PLL reset */
+/*
+ * ======================================================================
+ * EL CENTINELA GUARDA EL DIVISOR *Y* EL ARMONICO - 07/12/2026.
+ * ======================================================================
+ *
+ * Esto existe para no reescribir las fases -y con ellas el reinicio de la
+ * PLL, que suena como un chasquido- en cada clic del dial, que es lo que
+ * de verdad hace que sintonizar sea comodo. Guardaba solo el divisor.
+ *
+ * Y CON EL ARMONICO ESO SE QUEDO CORTO, de la forma mas silenciosa
+ * posible: de 2 metros a 70 cm el divisor es EL MISMO. Con el oscilador
+ * en 145 MHz y en 146,4 MHz, VCO_MAX_HZ / freq da 6 en los dos casos, asi
+ * que al cruzar los 180 MHz del dial esta comparacion decia "no ha
+ * cambiado nada" y las fases NO SE REESCRIBIAN NUNCA. La radio cambiaba
+ * de banda y se quedaba con la cuadratura de la otra: justo el fallo que
+ * este fichero tiene que arreglar, sin avisar y solo en el cruce.
+ *
+ * Asi que lo que se guarda es una CLAVE con las dos cosas dentro, y no
+ * dos variables sueltas: con dos, la que se queda sin invalidar cuando
+ * alguien añada un tercer sitio que invalide -hoy hay dos,
+ * ms5351_lo_disable() y el cruce con el camino de baja- es siempre la
+ * nueva. Con una, invalidar es poner esta a cero y no hay nada que
+ * olvidar. El divisor no pasa de DIV_MAX (126), asi que el bit 8 esta
+ * libre.
+ *
+ * 0 = no se ha sintonizado nunca -> la primera sintonia reinicia la PLL.
+ */
+#define DIV_CLAVE(div, arm) ((uint32_t)(div) | ((arm) ? 0x100UL : 0UL))
+
+static uint32_t s_last_div = 0;
+
+/*
+ * Recibiendo por el tercer armonico, los dos registros de fase van
+ * CAMBIADOS. El porque entero -y por que esto es un ajuste aparte y no un
+ * centro de radiofrecuencia- esta delante de ms5351_armonico() en
+ * ms5351.h.
+ *
+ * No es volatil ni hace falta: lo escribe el bucle principal, en la misma
+ * funcion que mueve el dial, y lo lee ms5351_set_lo_freq() unas lineas
+ * despues, desde ese mismo bucle.
+ */
+static uint8_t s_arm;
+
+void ms5351_armonico(uint8_t on)
+{
+    /*
+     * NO SE INVALIDA NADA AQUI, y es a proposito: el estado viaja DENTRO
+     * de s_last_div (ver DIV_CLAVE), asi que la siguiente sintonia ya ve
+     * una clave distinta y rehace las fases sola. Poner ademas el
+     * centinela a cero aqui seria una segunda forma de decir lo mismo, y
+     * dos formas de decir lo mismo es como se empiezan a contradecir.
+     *
+     * Y NO TOCA EL CAMINO DE BAJA FRECUENCIA porque no puede llegarle: la
+     * zona del armonico empieza en 180 MHz de dial, o sea 60 MHz de
+     * oscilador, y ese camino es el de por debajo de 4,8 MHz.
+     */
+    s_arm = on ? 1U : 0U;
+}
 
 /* ---- low-level helpers ------------------------------------------- */
 
@@ -242,7 +299,11 @@ uint8_t ms5351_tune_captured(void)
     /* PLLB soft reset latches the new phase relationship. */
     ok &= wr_reg(REG_PLL_RESET, PLL_RESET_B, "reg177 PLLB reset");
 
-    s_last_div = 10U;
+    /* Es una reproduccion byte a byte de una captura del fundamental, asi
+     * que la clave se apunta con el armonico apagado: si estuviera puesto,
+     * la siguiente sintonia vera una clave distinta y rehara las fases,
+     * que es justo lo que hace falta. */
+    s_last_div = DIV_CLAVE(10U, 0U);
 
     /* Keep the front-end low-pass bank tracking the LO. */
     rf_lpf_select(MS5351_CAPTURED_LO_HZ);
@@ -1103,6 +1164,7 @@ uint8_t ms5351_set_lo_freq(uint32_t freq_hz)
     uint32_t f128;      /* floor(128*b/c) */
     uint32_t pll_p1, pll_p2;
     uint32_t ms_p1;
+    uint32_t clave;
     uint8_t  ok = 1;
 
     if (freq_hz == 0U) {
@@ -1155,9 +1217,13 @@ uint8_t ms5351_set_lo_freq(uint32_t freq_hz)
 
     ok &= wr_ms(REG_MSNB_BASE, pll_p1, pll_p2, FRAC_C, "MSNB PLLB");
 
-    if (div != s_last_div) {
-        /* Divider (and therefore phase offset) changed: reprogram the
-         * output Multisynths and phases, then reset PLLB to latch the
+    clave = DIV_CLAVE(div, s_arm);
+
+    if (clave != s_last_div) {
+        /* Divider (and therefore phase offset) changed - or the harmonic
+         * zone did, which swaps the two phase registers and therefore
+         * needs the exact same work done (see DIV_CLAVE above): reprogram
+         * the output Multisynths and phases, then reset PLLB to latch the
          * 90-degree relationship. Kept out of the common retune path
          * because the PLL reset produces an audible click. This is
          * ALSO the natural place to re-assert the output-enable mask
@@ -1173,19 +1239,45 @@ uint8_t ms5351_set_lo_freq(uint32_t freq_hz)
          * re-enable call needed"). Writing it unconditionally here
          * every time the full reprogram runs makes that claim true
          * without adding any new state to track. */
+        /*
+         * ==============================================================
+         * Y LOS DOS REGISTROS DE FASE, CAMBIADOS EN EL ARMONICO.
+         * 07/12/2026.
+         * ==============================================================
+         *
+         * El divisor en el registro de fase de CLK0 y cero en el de CLK1
+         * son +90 grados, que es la cuadratura de toda la vida y lo que
+         * reproduce la captura de la radio de referencia. Intercambiando
+         * los dos registros son -90.
+         *
+         * Y -90 es lo que hace falta ARRIBA: por el tercer armonico el
+         * desfase se multiplica por tres, y 3 x (-90) = -270, que es +90
+         * modulo 360. O sea que lo que sale del mezclador en 70 cm queda
+         * en la misma cuadratura que en 20 metros, con la banda lateral
+         * del lado bueno, y nadie aguas abajo tiene que enterarse de
+         * nada. El razonamiento entero esta delante de ms5351_armonico()
+         * en ms5351.h.
+         *
+         * LO DEMAS NO CAMBIA: los dos multisynth siguen siendo el mismo
+         * divisor entero, los dos relojes siguen colgando de PLLB y el
+         * reinicio de abajo sigue siendo lo que engancha la pareja. Lo
+         * unico que se mueve es cual de los dos va retrasado.
+         */
         ok &= wr_ms(REG_MS0_BASE, ms_p1, 0UL, 1UL, "MS0");
         ok &= wr_reg(REG_CLK0_CTRL, CLKCTRL_QUAD_PLLB, "reg16 CLK0 on/PLLB");
-        ok &= wr_reg(REG_CLK0_PHASE, (uint8_t)div, "reg165 CLK0 phase");
+        ok &= wr_reg(REG_CLK0_PHASE, s_arm ? 0U : (uint8_t)div,
+                     "reg165 CLK0 phase");
 
         ok &= wr_ms(REG_MS1_BASE, ms_p1, 0UL, 1UL, "MS1");
         ok &= wr_reg(REG_CLK0_CTRL + 1U, CLKCTRL_QUAD_PLLB, "reg17 CLK1 on/PLLB");
-        ok &= wr_reg(REG_CLK1_PHASE, 0U, "reg166 CLK1 phase=0");
+        ok &= wr_reg(REG_CLK1_PHASE, s_arm ? (uint8_t)div : 0U,
+                     "reg166 CLK1 phase");
 
         ok &= wr_reg(REG_OE_CTRL, 0xFCU, "reg3 OE=CLK0|CLK1 (re-assert)");
         ok &= wr_reg(REG_PLL_RESET, PLL_RESET_B, "reg177 PLLB reset");
 
         if (ok) {
-            s_last_div = div;
+            s_last_div = clave;
         }
     }
 

@@ -119,6 +119,57 @@ static const float32_t CHF_48K_COEFFS[CHF_STAGES * 5U] = {
 
 /*
  * ======================================================================
+ * EL MISMO FILTRO DE CANAL, PERO ANCHO - 10/12/2026.
+ * ======================================================================
+ *
+ * Pedido por el dueno despues de ver que el arbol del colaborador deja
+ * subir el corte de arriba del audio hasta 9.900 Hz.
+ *
+ * POR QUE HACE FALTA. El mando del audio no manda solo: delante hay un
+ * filtro de CANAL de -3 dB a 4 kHz aplicado a I y a Q, o sea que por
+ * encima de ahi no llega nada que el filtro de audio pueda dejar pasar.
+ * Subir el corte de audio a 9.900 sin tocar esto habria sido un mando que
+ * se mueve y no hace nada, que es peor que no tenerlo.
+ *
+ * COMO SE HAN SACADO. Con el mismo metodo que los de arriba y comprobado
+ * de la misma forma: se reprodujeron primero los dos juegos que ya habia
+ * -los de 4 kHz a 96 y a 48 kHz- bit a bit, y solo entonces se cambio la
+ * frecuencia de codo a 12 kHz. Butterworth de cuarto orden, dos biquads,
+ * bilineal con precompensacion, cada etapa normalizada a ganancia unidad
+ * en continua. Si hay que retocar el codo se regeneran los diez valores
+ * enteros; no se edita un coeficiente suelto.
+ *
+ * LO QUE DEJA PASAR, calculado y medido en sim/chf_ancho.c:
+ *
+ *             1 kHz    6 kHz   9.900 Hz   12 kHz   15 kHz
+ *     96 kHz  -0,00    -0,01    -0,74     -3,01    -9,39
+ *     48 kHz  -0,00    -0,00    -0,44     -3,01   -14,18
+ *
+ * O sea que a 9.900 el que manda vuelve a ser el filtro de audio, que es
+ * justo lo que se queria.
+ *
+ * DONDE SE USA Y DONDE NO. Solo en AM y solo con el corte de arriba por
+ * encima de 6.000, y nunca con una emisora horaria en marcha: DCF77, MSF,
+ * WWV y BPM salen por la rama de AM y lo que decide su decodificador es
+ * cuanto ruido entra, asi que abrirles el canal al doble seria pagar
+ * ruido por un ancho que no usan. En banda lateral y en SAM no se toca
+ * tampoco: ahi el resto de la cadena no esta hecha para ese ancho, y un
+ * numero que sube en pantalla sin que suba lo que se oye es la misma
+ * mentira de antes por otro lado.
+ */
+#define CHF_ANCHO_CORTE_HZ 6000U   /* por encima de aqui, el filtro ancho */
+
+static const float32_t CHF_ANCHO_96K_COEFFS[CHF_STAGES * 5U] = {
+    0.0885794f, 0.1771587f, 0.0885794f,  0.8553979f, -0.2097154f,
+    0.1152580f, 0.2305160f, 0.1152580f,  1.1130299f, -0.5740619f
+};
+static const float32_t CHF_ANCHO_48K_COEFFS[CHF_STAGES * 5U] = {
+    0.2598915f, 0.5197831f, 0.2598915f,  0.0000000f, -0.0395661f,
+    0.3616157f, 0.7232313f, 0.3616157f,  0.0000000f, -0.4464627f
+};
+
+/*
+ * ======================================================================
  * AQUI VIVIAN CUATRO FILTROS DE AUDIO QUE YA NO USABA NADIE - 24/10/2026.
  * ======================================================================
  *
@@ -636,6 +687,214 @@ static uint8_t s_ais_chf;
 #define SQUELCH_LEVEL_ALPHA   0.85f
 
 /*
+ * ======================================================================
+ * *** EL SILENCIADOR CONTABA EN CUENTAS DEL CONVERTIDOR, Y EN 70 CM NO
+ * HAY CUENTAS *** - 07/12/2026
+ * ======================================================================
+ *
+ * EL SINTOMA, Y ES LA PEOR FORMA DE FALLAR QUE HAY: la portadora SE VE en
+ * la cascada y la radio esta MUDA. Un umbral que abre bien en 2 metros no
+ * abre NUNCA en 70 cm.
+ *
+ * LA CAUSA. El dial pasa de 180 MHz recibiendo por el TERCER ARMONICO del
+ * oscilador (ver armonico.h). Por ese camino el nivel que llega al filtro
+ * de canal cae 9,6 dB solo por el armonico -eso es la cuadrada, no hay
+ * firmware que lo arregle- y encima de eso lo que ataje el filtro de
+ * entrada, que a 439 MHz es mucho porque rf_lpf.c no tiene nada pensado
+ * para ahi arriba. Treinta decibelios largos, con el mismo mando puesto.
+ *
+ * Y la metrica del silenciador es 20*log10(media|I+jQ| + 1): CUENTAS DEL
+ * CONVERTIDOR. Medido en sim/sql_relativo.c, una portadora de amplitud
+ * 1.000 lee 60,00 dB y una de 100 lee 40,09 dB, o sea que el numero es la
+ * amplitud y nada mas. Un umbral de 40 dB -lo normal en onda media, ver
+ * sim/wfm_squelch.c- pide una media de 100 cuentas, las haya o no las
+ * haya en el canal. Bajada la entrada 30 dB, esas 100 cuentas no estan
+ * aunque la emisora sobresalga del ruido lo mismo que sobresalia abajo.
+ *
+ * Y NO ES SOLO COSA DEL ARMONICO. El mismo numero absoluto deja de
+ * significar nada con el atenuador puesto, con otra antena, o en
+ * cualquier banda con otro suelo de ruido. Lo que el usuario quiere decir
+ * con el mando no es "cien cuentas": es "cuanto tiene que sobresalir una
+ * emisora del ruido que hay AQUI para que la oiga".
+ *
+ * ----------------------------------------------------------------------
+ * LO QUE SE HACE: EL CANAL SE SUBE HASTA UNA REFERENCIA, Y EL UMBRAL NO
+ * SE TOCA.
+ * ----------------------------------------------------------------------
+ *
+ * El firmware mide el suelo de ruido del canal -s_sql_suelo, en la misma
+ * media de |I+jQ| en cuentas-. Si ese suelo esta POR DEBAJO de
+ * SQL_SUELO_REF_MAG, la media del bloque se multiplica por
+ * SQL_SUELO_REF_MAG/suelo ANTES del logaritmo: el canal entero -ruido y
+ * señal juntos- se sube hasta la referencia y se mide alli. El ajuste del
+ * usuario sigue siendo el mismo numero, en los mismos dB, con el mismo
+ * rango y el mismo nombre; lo que cambia es DESDE DONDE se cuenta.
+ *
+ * POR QUE EL ESCALADO VA ANTES DEL LOGARITMO Y NO SE SUMAN dB DESPUES. Por
+ * el "+ 1,0f" de la metrica, que ahi abajo pesa: con el suelo en una media
+ * de 1,4 cuentas, 20*log10(1,4 + 1) son 7,6 dB y no 2,9, asi que una
+ * correccion sumada en dB se quedaria corta justo donde hace falta.
+ * Multiplicando antes, el uno vuelve a ser el uno que era: despreciable
+ * frente a lo que se mide. Cuesta una division y un logaritmo mas por
+ * bloque, y SOLO cuando hay correccion que hacer.
+ *
+ * ----------------------------------------------------------------------
+ * LAS DOS GARANTIAS, QUE SON LO QUE HACE QUE ESTO SE PUEDA ENTREGAR.
+ * ----------------------------------------------------------------------
+ *
+ * (1) EN ONDA CORTA Y EN 2 METROS NO CAMBIA NI UN BIT. Con el suelo
+ *     medido por encima de SQL_SUELO_REF_MAG no hay correccion: la
+ *     comparacion es la de siempre, sobre el mismo s_squelch_level_db de
+ *     siempre, sin un solo logaritmo de mas. Y por si el suelo se midiera
+ *     mal, la correccion esta recortada por abajo a cero: NUNCA puede
+ *     dejar el nivel por debajo del que habria hoy, asi que esto no puede
+ *     callar nada que hoy suene. Medido bloque a bloque en
+ *     sim/sql_relativo.c.
+ *
+ * (2) EL SILENCIADOR NO PUEDE ABRIRSE CON EL RUIDO QUE ACABA DE MEDIR.
+ *     La correccion lleva un tope que deja el suelo corregido
+ *     SQL_SUELO_MARGEN_DB por debajo del umbral, pase lo que pase con la
+ *     referencia. Sin ese tope, un usuario con el mando puesto por debajo
+ *     de la referencia -perfectamente razonable en una banda callada- se
+ *     habria encontrado con que el silenciador deja de cerrar. Seis dB
+ *     son cuatro veces la media histeresis, asi que no roza el borde.
+ *
+ * Y LAS DOS JUNTAS DICEN ALGO MAS FUERTE QUE CADA UNA, que es lo que hace
+ * que la referencia de abajo no de miedo: con el tope puesto, la
+ * referencia que manda de verdad es la MENOR de las dos -la constante o
+ * el umbral del usuario menos seis dB-. O sea que por mucho que la
+ * constante se quede alta, cualquier banda cuyo suelo este a menos de
+ * seis dB del ajuste que el usuario tiene puesto se queda EXACTAMENTE
+ * como estaba. Comprobado poniendo la constante veinte dB de mas: la
+ * escena de onda corta sigue dando cero bloques de diferencia.
+ *
+ * ----------------------------------------------------------------------
+ * SQL_SUELO_REF_MAG: EL UNICO NUMERO QUE HAY QUE MEDIR EN LA RADIO.
+ * ----------------------------------------------------------------------
+ *
+ * Es el suelo de ruido contra el que el umbral absoluto estaba calibrado,
+ * en media de |I+jQ|: 31,6 cuentas, que en la escala del medidor son 30,1
+ * dB. De donde sale: en onda media un silenciador normal esta en 40 dB, y
+ * un silenciador se pone POR ENCIMA del suelo, asi que el suelo de banda
+ * queda por debajo de eso; 30 dB deja unos decibelios de margen para que
+ * la variacion normal de banda a banda NO toque nada, que es la garantia
+ * (1).
+ *
+ * SI HAY QUE RETOCARLO, asi se mide: en una frecuencia vacia de 2 metros,
+ * demod_am_get_sql_suelo_db() dice lo que la radio esta midiendo de
+ * verdad. Este numero va unos decibelios POR DEBAJO de esa lectura.
+ * Subirlo de mas hace que el silenciador abra antes de lo que abria en 2
+ * metros -abrir, no callar-; bajarlo de mas solo deja sin recuperar parte
+ * de los 30 dB de arriba. O sea que equivocarse por abajo es barato y por
+ * arriba no, y por eso el valor elegido tira a bajo.
+ *
+ * ----------------------------------------------------------------------
+ * EL SUELO SE MIDE POR LA FORMA DEL BLOQUE, NO POR SU NIVEL.
+ * ----------------------------------------------------------------------
+ *
+ * Un seguidor de "baja deprisa y sube despacio" -el del suelo por memoria
+ * del barrido en main.c, el del portero de hfdl_modo.c- no vale aqui por
+ * si solo. Un repetidor abierto mete portadora TODO EL RATO, y POR NIVEL
+ * una portadora quieta y un suelo de ruido son la misma cosa: cualquier
+ * seguidor que mire solo el nivel acaba aprendiendose la portadora, y
+ * entonces la puerta SE CIERRA SOLA encima de la señal. Que es
+ * exactamente el fallo que este cambio venia a quitar.
+ *
+ * Lo que los separa de verdad es la FORMA. El canal vacio es ruido
+ * gaussiano complejo, asi que |I+jQ| es Rayleigh, y para Rayleigh la
+ * razon (media|z|)^2 / media(|z|^2) vale pi/4 = 0,785 SIEMPRE, sea cual
+ * sea el nivel. Una portadora -y en AM y en FM estrecha la señal ES una
+ * portadora, de modulo casi constante- da 1,0. Es una razon, asi que no
+ * depende de la amplitud: funciona igual en 7 MHz que en 439 por el
+ * armonico, que es justo lo que el nivel no hacia.
+ *
+ * MEDIDO, con el filtro de canal de FM estrecha dentro y entrando por
+ * donde entra el codec (sim/sql_relativo.c, apartado 2):
+ *
+ *     canal vacio, sigma 3,16 / 100 / 150   0,792  0,794  0,794
+ *     portadora de FM estrecha                     1,000
+ *     portadora 9,5 dB sobre el ruido              0,986
+ *     emisora de AM modulada al 100 %              0,666
+ *
+ * Los tres primeros son el MISMO numero con 33 dB de diferencia de nivel
+ * entre ellos, que es la propiedad entera.
+ *
+ * LA VENTANA ES DE DOS LADOS, y eso no es adorno: la emisora de AM de ahi
+ * arriba tiene razon 1/1,5 = 0,67, o sea POR DEBAJO de la del ruido, y una
+ * ventana de un solo lado se la habria tragado como si fuera ruido. Lo
+ * mismo los parasitos de onda corta, que son picudos y tambien bajan la
+ * razon. Fuera de la ventana el suelo NO SE MUEVE: congelar es siempre la
+ * opcion segura, porque un suelo congelado deja el silenciador como estaba
+ * y uno mal aprendido lo cierra.
+ *
+ * Y LO ANCHA QUE ES SALE DE LO QUE BAILA LA RAZON, no de redondear pi/4:
+ * en 10 s de canal vacio, ya suavizada, va de 0,760 a 0,814 -y los mismos
+ * numeros en las tres bandas-. La ventana de 0,72 a 0,85 deja a cada lado
+ * casi el doble de ese baile.
+ *
+ * LA ESQUINA QUE DEJA, y se dice entera porque es real: la razon de una
+ * emisora de AM pasa por la del ruido cuando la profundidad de modulacion
+ * ronda el 76 %, asi que una de AM modulada entre el 60 y el 88 % cae
+ * DENTRO de la ventana y se puede aprender como suelo. No hay forma de
+ * evitarlo con esta razon -es continua, y en algun indice de modulacion
+ * tiene que cruzar la del ruido-, pero esta acotado por lo que vale: por
+ * la garantia (1) lo peor que puede hacer un suelo mal medido es quitar la
+ * mejora y dejar el silenciador como estaba hoy, nunca callar algo que hoy
+ * suena. Y donde vive la AM -onda media, onda corta y la banda aerea,
+ * todas por el fundamental- el suelo esta por encima de la referencia y no
+ * hay correccion ninguna que quitar.
+ *
+ * LO QUE ESTO NO ARREGLA, dicho para que nadie lo busque: si la radio
+ * arranca -o el usuario sube el mando- con el repetidor YA transmitiendo
+ * y sin haber visto nunca el canal vacio, el suelo sigue en la referencia
+ * y el silenciador se porta como se portaba hoy, o sea mudo ahi arriba. Al
+ * primer hueco entre transmisiones -unas decimas de segundo- queda medido
+ * y ya no vuelve a pasar. Medir FUERA del canal habria quitado tambien
+ * eso, pero eso es otra bajada en frecuencia y otro filtro, y no cabe en
+ * lo que queda de flash.
+ *
+ * LAS CONSTANTES, UNA A UNA:
+ *
+ * SQL_SUELO_BAJA / SQL_SUELO_SUBE: cuanto se mueve el suelo por bloque,
+ * hacia abajo y hacia arriba. Con 2,667 ms por bloque -los mismos que
+ * SQUELCH_LEVEL_ALPHA y por el mismo motivo- salen unos 267 ms bajando y
+ * unos 3,0 s subiendo. Baja deprisa para que meter el atenuador o cambiar
+ * de banda se note en seguida; sube despacio para que un bloque mal
+ * clasificado -o una emisora debil que la ventana no llegue a rechazar-
+ * no se lleve el suelo consigo. La asimetria es la misma idea que el suelo
+ * por memoria del barrido, solo que aqui la ventana de forma hace casi
+ * todo el trabajo y la asimetria es el cinturon.
+ *
+ * Esos 3,0 s subiendo son tambien lo que tarda en recuperarse el caso
+ * contrario, que es el otro lado del cuchillo y hay que mirarlo: bajar de
+ * 70 cm a onda corta con el suelo de arriba todavia puesto deja la puerta
+ * abierta con el ruido de banda hasta que el suelo se pone al dia.
+ * Medido: 1,3 s (apartado 7 del banco). Por eso el suelo sigue subiendo
+ * tambien con la puerta ABIERTA; congelarlo mientras se oye algo habria
+ * sido mas comodo para el repetidor, pero deja ese caso colgado para
+ * siempre, y quien lo paga es la banda que SI funcionaba.
+ *
+ * SQL_FORMA_ALFA: el suavizado de la razon. Un bloque suelto no basta:
+ * con el filtro de canal de por medio las muestras van correlacionadas, y
+ * sin suavizar la razon de un bloque se sale de la ventana sola. Con 0,90
+ * -unos 25 ms- el baile medido es el de arriba, 0,760 a 0,814.
+ *
+ * LO QUE CUESTA TODO ESTO, contado con el compilador de la radio sobre
+ * este fichero: 504 bytes de codigo, 16 de RAM -dos sumas de bloque, el
+ * suelo, la forma y la constante en dB-, 256 sumas por bloque en el bucle
+ * que ya recorre las muestras, y por bloque una division, un logaritmo y
+ * una multiplicacion mas, estas tres SOLO donde hay correccion que hacer.
+ * En onda corta y en 2 metros no se paga ninguna de las tres.
+ */
+#define SQL_SUELO_REF_MAG   31.6f
+#define SQL_SUELO_MARGEN_DB  6.0f
+#define SQL_SUELO_BAJA      0.010f
+#define SQL_SUELO_SUBE      0.0009f
+#define SQL_FORMA_ALFA      0.90f
+#define SQL_FORMA_MIN       0.72f
+#define SQL_FORMA_MAX       0.85f
+
+/*
  * LA BANDA LATERAL (USB/LSB), con arquitectura DIEZMADA por el metodo de
  * desfase. Del 30/07/2026, sustituyendo al transformador de Hilbert a
  * velocidad entera de ese mismo dia, despues de que las cuentas de
@@ -1070,6 +1329,7 @@ static arm_biquad_casd_df1_inst_f32 s_chf_q_inst;
 
 static float32_t s_chf_i_state[CHF_STAGES * 4U];
 static float32_t s_chf_q_state[CHF_STAGES * 4U];
+
 
 
 /* Las instancias y el estado del filtro de audio de AM y banda lateral:
@@ -2518,6 +2778,42 @@ uint8_t demod_am_filtro_familia(void)
 }
 
 /*
+ * CUAL DE LOS DOS JUEGOS ESTA PUESTO, Y QUIEN LO DECIDE - 10/12/2026.
+ *
+ * El estado es UN solo array por canal, asi que cambiar de juego es
+ * reinicializar: no hay dos que alternar como en fil_construye(). Por eso
+ * la decision se toma y se aplica en el MISMO sitio -el principio del
+ * bloque, donde no hay nadie filtrando-, igual que la nota de
+ * demod_am_chf_ancho() para el de FM estrecha.
+ *
+ * Y se decide alli, y no al cambiar el mando, porque las tres cosas que
+ * mandan cambian por tres puertas distintas -el corte del audio, el modo,
+ * y que arranque o pare una emisora horaria- y una de las tres se queda
+ * sin avisar el dia menos pensado. Preguntarlo una vez por bloque son dos
+ * comparaciones y una llamada; lo que cuesta de verdad -volver a montar
+ * el filtro- solo pasa cuando la respuesta cambia.
+ */
+static uint8_t s_chf_ancho;      /* 1 = el de 12 kHz esta en servicio */
+
+static uint8_t chf_ancho_toca(void)
+{
+    if (s_mode != (uint8_t)DEMOD_MODE_AM)                  { return 0U; }
+    if (dcf77_activo())                                    { return 0U; }
+    return (uint8_t)(s_fil_hi[FIL_FAM_AM] > CHF_ANCHO_CORTE_HZ);
+}
+
+static void chf_carga(uint8_t es_48k)
+{
+    const float32_t *c;
+
+    if (s_chf_ancho) { c = es_48k ? CHF_ANCHO_48K_COEFFS : CHF_ANCHO_96K_COEFFS; }
+    else             { c = es_48k ? CHF_48K_COEFFS       : CHF_96K_COEFFS; }
+
+    arm_biquad_cascade_df1_init_f32(&s_chf_i_inst, CHF_STAGES, c, s_chf_i_state);
+    arm_biquad_cascade_df1_init_f32(&s_chf_q_inst, CHF_STAGES, c, s_chf_q_state);
+}
+
+/*
  * Construye el filtro de la familia `fam` en el juego que NO se esta
  * usando y lo pone en servicio. Ver el comentario de s_fil_coef.
  */
@@ -2909,6 +3205,30 @@ agc_profile_t demod_am_get_agc_profile(void)
 static float s_squelch_threshold_db = 0.0f; /* effectively OFF - see demod_am.h */
 static float s_squelch_level_db = -100.0f;
 static uint8_t s_squelch_open = 1U; /* start OPEN - matches "OFF by default" above */
+/*
+ * El suelo de ruido del canal que el silenciador va midiendo, en la misma
+ * media de |I+jQ| en cuentas que la metrica -LINEAL, no en dB: la correccion
+ * es una multiplicacion antes del logaritmo, ver el bloque de
+ * SQL_SUELO_REF_MAG-. Arranca EN la referencia, o sea sin correccion, que es
+ * el arranque seguro: mientras no haya visto el canal vacio ni una vez, el
+ * silenciador se porta exactamente como se portaba antes de todo esto.
+ *
+ * s_sql_forma es la razon (media|z|)^2 / media(|z|^2) suavizada, que es
+ * quien decide si el bloque es ruido -y entonces el suelo aprende- o señal
+ * -y entonces el suelo se congela-. Arranca en 1,0, que es "esto no es
+ * ruido": tambien el lado seguro, porque hasta que la media exponencial no
+ * se asienta no se aprende nada.
+ *
+ * s_sql_ref_db son los dB que lee el suelo YA corregido, que por
+ * construccion es siempre la referencia. Es constante y lo calcula
+ * demod_am_init() con el unico logaritmo que hace falta, para que
+ * SQL_SUELO_REF_MAG viva en UN SOLO SITIO y no haya dos numeros que un dia
+ * digan cosas distintas -el fallo que ya costo un barrido parado, ver
+ * SQUELCH_DB_FLOOR en main.c-.
+ */
+static float s_sql_suelo  = SQL_SUELO_REF_MAG;
+static float s_sql_forma  = 1.0f;
+static float s_sql_ref_db;
 
 void demod_am_set_squelch_db(float threshold_db)
 {
@@ -2923,6 +3243,26 @@ float demod_am_get_squelch_db(void)
 float demod_am_get_squelch_level_db(void)
 {
     return s_squelch_level_db;
+}
+
+/*
+ * EL SUELO DE RUIDO MEDIDO Y LA FORMA DEL CANAL, QUE SON LOS DOS APARATOS
+ * DE MEDIDA DE LAS DOS CONSTANTES QUE HAY QUE AJUSTAR - 07/12/2026.
+ *
+ * No los usa la radio para nada: estan para poder MEDIR en la placa lo que
+ * aqui se razona, igual que demod_am_get_squelch_level_db() existe para
+ * poder poner el umbral con criterio. El suelo va en los mismos dB que la
+ * lectura de nivel -mismo logaritmo, mismo "+1"- para que los dos numeros
+ * se puedan restar de cabeza. Ver el bloque de SQL_SUELO_REF_MAG.
+ */
+float demod_am_get_sql_suelo_db(void)
+{
+    return 20.0f * log10f(s_sql_suelo + 1.0f);
+}
+
+float demod_am_get_sql_forma(void)
+{
+    return s_sql_forma;
 }
 
 uint8_t demod_am_get_squelch_open(void)
@@ -3095,6 +3435,12 @@ static volatile uint8_t s_rf_clip_flag = 0U;
  * hecha el bucle del medidor de señal, que ya calcula I²+Q² para cada
  * muestra. Ver su comentario. */
 static float s_sq_sum_mag;
+/* Y la suma de I²+Q² del MISMO bloque, que es el otro momento que hace falta
+ * para la razon de forma del silenciador -ver el bloque de SQL_SUELO_REF_MAG-.
+ * Esta la deja hecha el mismo bucle y no cuesta ninguna raiz: m2 ya esta
+ * calculado, es una suma mas por muestra. En AM tambien, porque alli la
+ * media de |z| sale de s_env[] pero la de I²+Q² no la tiene nadie. */
+static float s_sq_sum_m2;
 /*
  * LA POTENCIA DEL CANAL, EN dB - 26/10/2026, para el barrido de memorias.
  *
@@ -3185,7 +3531,10 @@ float demod_am_get_nivel_db(void)
  */
 static uint8_t notch_permitido(void)
 {
-    if (cw_get_enabled() || rtty_get_enabled())        { return 0U; }
+    /* LAS DOS POSICIONES DE CW, no solo la del decodificador: el notch se
+     * come el tono que uno esta intentando oir, y eso pasa igual sin
+     * decodificador. Por eso cw_get_mode() y no cw_get_enabled(). */
+    if (cw_get_mode() || rtty_get_enabled())           { return 0U; }
     if (navtex_activo() || psk31_activo())             { return 0U; }
     if (hell_activo()   || dsc_activo())               { return 0U; }
     if (sstv_activo()   || wefax_activo())             { return 0U; }
@@ -3222,6 +3571,25 @@ static uint8_t notch_permitido(void)
  * alli no vale el audio-. Asi que mientras el barrido anda se calcula
  * aunque el silenciador este apagado, y para eso vale la bandera que ya
  * existe, s_nivel_on.
+ *
+ * ----------------------------------------------------------------------
+ * Y LA DEMOSTRACION SIGUE EN PIE CON EL SUELO RELATIVO - 07/12/2026.
+ * ----------------------------------------------------------------------
+ *
+ * Desde hoy lo que se compara no es la metrica pelada sino la metrica MAS
+ * una correccion por suelo de ruido (ver el bloque de SQL_SUELO_REF_MAG).
+ * Eso no toca nada de lo de arriba, y precisamente porque la correccion
+ * esta recortada a cero por abajo: lo que se compara es >= la metrica, que
+ * a su vez es >= 0. O sea que sigue sin poder bajar de -1,5 y el
+ * silenciador sigue sin poder cerrar con el umbral en cero o por debajo.
+ * Si algun dia la correccion pudiera ser NEGATIVA -y no hay ningun motivo
+ * para que lo sea-, esta puerta habria que rehacerla.
+ *
+ * Y LO QUE SE DEJA DE MEDIR MIENTRAS ESTA APAGADO ES TAMBIEN EL SUELO, que
+ * es la otra consecuencia y conviene decirla: al subir el mando, el suelo
+ * vale lo ultimo que se midio -o la referencia, si no se ha medido nunca-
+ * y tarda unas decimas en ponerse al dia. Tarda hacia el lado bueno: sin
+ * medida no hay correccion, o sea que se porta como se portaba antes.
  */
 static uint8_t sql_hace_falta(void)
 {
@@ -3587,6 +3955,14 @@ void demod_am_init(void)
     s_nivel_db = 0.0f;
     s_squelch_level_db = s_squelch_threshold_db; /* no false "signal detected" blip before the first real block */
     s_squelch_open = 1U; /* matches the OFF-by-default threshold - see demod_am.h */
+    /* El suelo del silenciador arranca EN la referencia, o sea sin
+     * correccion: hasta que no haya medido el canal vacio una vez, el
+     * silenciador se porta exactamente como antes. Y aqui se calcula de una
+     * vez lo que lee el suelo ya corregido, que es constante y es el unico
+     * sitio donde SQL_SUELO_REF_MAG se pasa a dB. Ver su bloque. */
+    s_sql_suelo  = SQL_SUELO_REF_MAG;
+    s_sql_forma  = 1.0f;
+    s_sql_ref_db = 20.0f * log10f(SQL_SUELO_REF_MAG + 1.0f);
 
     debug_print("demod_am: PB7 speaker enable high, CMSIS-DSP biquads + decimated "
                 "SSB chain init, state reset\n");
@@ -3759,15 +4135,13 @@ void demod_am_set_active_rate(uint8_t is_48k)
      * transient-free restart - matches how a mode switch already
      * resets other state elsewhere in this file. */
     if (s_active_rate_is_48k) {
-        arm_biquad_cascade_df1_init_f32(&s_chf_i_inst, CHF_STAGES, CHF_48K_COEFFS, s_chf_i_state);
-        arm_biquad_cascade_df1_init_f32(&s_chf_q_inst, CHF_STAGES, CHF_48K_COEFFS, s_chf_q_state);
+        chf_carga(1U);
         nfm_chf_carga(1U);
         s_dcb_r = DCB_R_48K;
         s_decim_factor = DECIM_FACTOR_48K;
         s_dec_block_samples = DEC_BLOCK_SAMPLES_48K;
     } else {
-        arm_biquad_cascade_df1_init_f32(&s_chf_i_inst, CHF_STAGES, CHF_96K_COEFFS, s_chf_i_state);
-        arm_biquad_cascade_df1_init_f32(&s_chf_q_inst, CHF_STAGES, CHF_96K_COEFFS, s_chf_q_state);
+        chf_carga(0U);
         nfm_chf_carga(0U);
         s_dcb_r = DCB_R_96K;
         s_decim_factor = DECIM_FACTOR_96K;
@@ -5680,6 +6054,15 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
             arm_biquad_cascade_df1_f32(&s_nfm_chf_i_inst, s_i_buf, s_i_buf, SDR_RX_BLOCK_SAMPLES);
             arm_biquad_cascade_df1_f32(&s_nfm_chf_q_inst, s_q_buf, s_q_buf, SDR_RX_BLOCK_SAMPLES);
         } else {
+            /* Ver s_chf_ancho: se decide y se aplica aqui, antes de
+             * filtrar, que es donde el estado se puede poner a cero sin
+             * que se oiga. */
+            uint8_t ancho = chf_ancho_toca();
+
+            if (ancho != s_chf_ancho) {
+                s_chf_ancho = ancho;
+                chf_carga(s_active_rate_is_48k);
+            }
             arm_biquad_cascade_df1_f32(&s_chf_i_inst, s_i_buf, s_i_buf, SDR_RX_BLOCK_SAMPLES);
             arm_biquad_cascade_df1_f32(&s_chf_q_inst, s_q_buf, s_q_buf, SDR_RX_BLOCK_SAMPLES);
         }
@@ -5757,6 +6140,24 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
         const uint8_t es_nfm = (uint8_t)((s_mode == (uint8_t)DEMOD_MODE_NFM)
                                          && sql_hace_falta());
         /*
+         * Y LA SUMA DE I²+Q², QUE ES EL OTRO MOMENTO - 07/12/2026.
+         *
+         * La necesitan LOS DOS modos con silenciador, no solo FM estrecha:
+         * es la que, junto con la media de |z|, da la razon de forma que
+         * decide si el bloque es ruido o es señal (ver el bloque de
+         * SQL_SUELO_REF_MAG). Y aqui es donde sale casi gratis: m2 ya esta
+         * en un registro, asi que son 256 sumas -unos 512 ciclos con la
+         * rama, el 0,1 % del presupuesto del bloque- contra una pasada
+         * entera mas sobre los dos buffers, que es lo que costaria
+         * calcularla en el sitio donde se usa.
+         *
+         * Con el silenciador apagado no se suma nada: la misma puerta que
+         * el resto, ver sql_hace_falta().
+         */
+        const uint8_t sql_mide = (uint8_t)(((s_mode == (uint8_t)DEMOD_MODE_NFM)
+                                            || (s_mode == (uint8_t)DEMOD_MODE_AM))
+                                           && sql_hace_falta());
+        /*
          * AQUI SE ACUMULABA TAMBIEN LA POTENCIA DEL CANAL PARA EL BARRIDO,
          * Y SE QUITO - 26/10/2026, el mismo dia.
          *
@@ -5770,14 +6171,57 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
          * barrido anda.
          */
         s_sq_sum_mag = 0.0f;
+        s_sq_sum_m2  = 0.0f;
         for (n = 0; n < SDR_RX_BLOCK_SAMPLES; n++) {
             float m2 = s_i_buf[n] * s_i_buf[n] + s_q_buf[n] * s_q_buf[n];
             s_env[n] = m2;              /* al CUADRADO todavia: ver abajo */
+            if (sql_mide) { s_sq_sum_m2 += m2; }
             if (es_nfm) { s_sq_sum_mag += sqrtf(m2); }
             sp2 *= r2;
             if (m2 > sp2) { sp2 = m2; }
         }
         s_sig_peak = sqrtf(sp2);
+    }
+
+    /*
+     * ==================================================================
+     * LAS EMISORAS HORARIAS QUE SE LEEN DE I/Q, Y AQUI PORQUE AQUI NO HAY
+     * MODO - 15/11/2026
+     * ==================================================================
+     *
+     * Esto vivia dentro de la rama de AM, y eso ataba el decodificador al
+     * modo de demodulacion sin ningun motivo: I y Q ya estan mezclados a
+     * banda base y filtrados de canal ANTES de este punto, que es comun a
+     * AM, SAM y las dos bandas laterales. Lo que viene despues -de donde
+     * sale el AUDIO- no le importa a un decodificador que no escucha.
+     *
+     * Avisado por un usuario de RWM, que insistia en que esa emisora «hay
+     * que recibirla en BLU». Para oirla, si: es portadora conmutada y en AM
+     * no suena. Para contarle los pulsos, no: la manipulacion ES la
+     * envolvente de I/Q, y de hecho el camino de RWM se centra solo en la
+     * portadora -ver hora_rwm.c- asi que le da igual el modo Y le da igual
+     * que el dial este 1 kHz por debajo para oir el batido. Ahora las dos
+     * formas de usarlo funcionan, que es lo que habia que arreglar.
+     *
+     * Las de ENVOLVENTE -DCF77, MSF, WWV, BPM- se quedan en la rama de AM:
+     * necesitan s_env[] con la raiz ya hecha, y eso solo existe alli.
+     */
+    if (dcf77_activo() && dcf77_usa_fase(dcf77_emisora())) {
+        uint32_t sub = dcf77_submuestras(dcf77_emisora());
+        uint32_t tam = SDR_RX_BLOCK_SAMPLES / sub;
+        uint32_t q, j;
+
+        for (q = 0U; q < sub; q++) {
+            float si = 0.0f, sq = 0.0f;
+
+            for (j = 0U; j < tam; j++) {
+                si += s_i_buf[q * tam + j];
+                sq += s_q_buf[q * tam + j];
+            }
+            /* Quien decide que hacer con I y Q es dcf77.c, que es quien
+             * sabe de que emisora se trata. Ver dcf77_feed_iq(). */
+            dcf77_feed_iq(si, sq);
+        }
     }
 
     /* 1. Audio extraction - branches by mode. All paths write into
@@ -5818,7 +6262,10 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
          * perder una porque el bucle principal estuviera ocupado pintando la
          * cascada falsearia un bit. Lo que corre aqui es minimo -un polo, un
          * seguidor de pico y una comparacion- y solo una vez por bloque. */
-        if (dcf77_activo()) {
+        /* Solo las de ENVOLVENTE: las de I/Q se alimentan antes, fuera de
+         * esta rama, para que no dependan del modo. Ver el bloque de
+         * dcf77_feed_iq() mas arriba. */
+        if (dcf77_activo() && !dcf77_usa_fase(dcf77_emisora())) {
             /*
              * Cuantas muestras por bloque y de que -envolvente o fase- lo
              * dice la tabla de emisoras de dcf77.c, no este fichero. Aqui
@@ -5848,32 +6295,10 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
             uint32_t q, j;
             float inv = 1.0f / (float)tam;
 
-            if (!dcf77_usa_fase(dcf77_emisora())) {
-                for (q = 0U; q < sub; q++) {
-                    float suma = 0.0f;
-                    for (j = 0U; j < tam; j++) { suma += s_env[q * tam + j]; }
-                    dcf77_feed(suma * inv);
-                }
-            } else {
-                for (q = 0U; q < sub; q++) {
-                    float si = 0.0f, sq = 0.0f;
-                    for (j = 0U; j < tam; j++) {
-                        si += s_i_buf[q * tam + j];
-                        sq += s_q_buf[q * tam + j];
-                    }
-                    /* rapido.c y no la biblioteca: esto corre hasta ocho
-                     * veces por bloque dentro de la interrupcion, y lo que
-                     * se mide despues son duraciones de 100 y 200 ms. Seis
-                     * decimas de grado no cambian ni un bit de eso, y
-                     * ademas ya vienen promediadas 32 muestras de I y de Q
-                     * antes de llegar aqui. 05/10/2026. */
-                    /* El paso bajo de 40 Hz y el atan2 viven ahora en
-                     * dcf77.c -dcf77_fase_iq()-, que es donde hay banco que
-                     * los mire. Aqui se promediaba y se llamaba a atan2 a
-                     * pelo, con ~750 Hz de ancho de ruido entrando en una
-                     * medida que luego se INTEGRA. Ver su comentario. */
-                    dcf77_feed(dcf77_fase_iq(si, sq));
-                }
+            for (q = 0U; q < sub; q++) {
+                float suma = 0.0f;
+                for (j = 0U; j < tam; j++) { suma += s_env[q * tam + j]; }
+                dcf77_feed(suma * inv);
             }
         }
     } else if (s_mode == (uint8_t)DEMOD_MODE_SAM) {
@@ -6579,7 +7004,7 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
     } else if (s_mode == (uint8_t)DEMOD_MODE_AM
                || s_mode == (uint8_t)DEMOD_MODE_NFM) {
         float32_t sum = 0.0f;
-        float mag_db;
+        float mag_db, media, nivel;
         float half_hyst = SQUELCH_HYSTERESIS_DB * 0.5f;
 
         /*
@@ -6610,20 +7035,88 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
         /* +1.0f before the log so true silence (sum=0) gives
          * 20*log10(1)=0dB instead of log10(0)=-inf - a harmless
          * floor, not a meaningful "0dB" reading. */
-        mag_db = 20.0f * log10f((sum / (float)SDR_RX_BLOCK_SAMPLES) + 1.0f);
+        media  = sum / (float)SDR_RX_BLOCK_SAMPLES;
+        mag_db = 20.0f * log10f(media + 1.0f);
 
         s_squelch_level_db = SQUELCH_LEVEL_ALPHA * s_squelch_level_db
                               + (1.0f - SQUELCH_LEVEL_ALPHA) * mag_db;
 
+        /*
+         * ==============================================================
+         * EL SUELO DE RUIDO DEL CANAL, Y LA CORRECCION QUE SALE DE EL
+         * 07/12/2026 - el razonamiento entero esta arriba, en el bloque
+         * de SQL_SUELO_REF_MAG. Aqui solo las cuatro cuentas.
+         * ==============================================================
+         */
+        nivel = s_squelch_level_db;
+        {
+            /*
+             * 1. ¿ESTE BLOQUE ES RUIDO? La razon de los dos momentos:
+             * pi/4 = 0,785 para Rayleigh -el canal vacio- y 1,0 para una
+             * portadora, sea cual sea el nivel de las dos. La guarda del
+             * cero no es teorica: con el convertidor en silencio de
+             * verdad -cable fuera, o el arranque antes de la primera
+             * captura- los dos momentos son cero, y una division por cero
+             * aqui dejaria el suelo en NaN para siempre.
+             */
+            float media_m2 = s_sq_sum_m2 / (float)SDR_RX_BLOCK_SAMPLES;
+            float forma = (media_m2 > 0.0f)
+                          ? ((media * media) / media_m2) : 1.0f;
+
+            s_sql_forma = SQL_FORMA_ALFA * s_sql_forma
+                          + (1.0f - SQL_FORMA_ALFA) * forma;
+
+            /*
+             * 2. Y SI LO ES, EL SUELO APRENDE. Baja deprisa y sube
+             * despacio; fuera de la ventana no se mueve ni un poco, que
+             * es lo que hace que un repetidor abierto todo el rato no se
+             * lo lleve consigo.
+             */
+            if (s_sql_forma > SQL_FORMA_MIN && s_sql_forma < SQL_FORMA_MAX) {
+                float paso = (media < s_sql_suelo) ? SQL_SUELO_BAJA
+                                                   : SQL_SUELO_SUBE;
+                s_sql_suelo += paso * (media - s_sql_suelo);
+            }
+
+            /*
+             * 3. LA CORRECCION. Solo si el suelo esta POR DEBAJO de la
+             * referencia: por encima no hay nada que compensar y no se
+             * paga ni un logaritmo, que es la garantia (1) -en onda corta
+             * y en 2 metros esto es codigo muerto-.
+             *
+             * El tope de la garantia (2) se resta aqui, en dB, y no se
+             * mete en la ganancia: la ganancia ya esta repartida y lo que
+             * hace falta es correr el resultado, no volver a dividir. Y
+             * el recorte final a cero es la promesa de que esto solo
+             * puede ABRIR antes, nunca callar algo que hoy suena.
+             */
+            if (s_sql_suelo > 0.0f && s_sql_suelo < SQL_SUELO_REF_MAG) {
+                float g = SQL_SUELO_REF_MAG / s_sql_suelo;
+                float corr = 20.0f * log10f((media * g) + 1.0f) - mag_db;
+                float exceso = s_sql_ref_db
+                               - (s_squelch_threshold_db - SQL_SUELO_MARGEN_DB);
+
+                if (exceso > 0.0f) { corr -= exceso; }
+                if (corr > 0.0f)   { nivel += corr; }
+            }
+        }
+
         /* Schmitt-trigger hysteresis: different trip points for
          * opening vs closing so a signal sitting right at the
          * threshold doesn't chatter block-to-block. */
+        /* Y lo que se compara es `nivel`, que es el nivel de siempre MAS la
+         * correccion del suelo -cero en onda corta y en 2 metros, ver
+         * arriba-. s_squelch_level_db se queda SIN TOCAR a proposito: es lo
+         * que lee demod_am_get_squelch_level_db(), y de ahi come el barrido
+         * de memorias, que ya trae su propio suelo por memoria y se
+         * descuadraria si le corrigieran la lectura dos veces. Ver
+         * scan_lee() y mem_hay_senal() en main.c. */
         if (s_squelch_open) {
-            if (s_squelch_level_db < s_squelch_threshold_db - half_hyst) {
+            if (nivel < s_squelch_threshold_db - half_hyst) {
                 s_squelch_open = 0U;
             }
         } else {
-            if (s_squelch_level_db > s_squelch_threshold_db + half_hyst) {
+            if (nivel > s_squelch_threshold_db + half_hyst) {
                 s_squelch_open = 1U;
             }
         }
@@ -6684,11 +7177,14 @@ void demod_am_process_raw(const int16_t *raw_interleaved)
      * canal aguas arriba, que es lo que el parrafo viejo defendia y sigue
      * siendo cierto. */
     {
-        if (cw_get_enabled()) {
+        if (cw_get_mode()) {
             /* En CW manda el filtro de CW y los dos cortes no pintan
              * nada: pedir 4 kHz de audio en telegrafia no es una
              * preferencia, es no tener filtro. Ver
              * demod_am_set_cw_filter_hz(). */
+            /* cw_get_mode() y no cw_get_enabled(): esto es EL SONIDO, y el
+             * paso banda estrecho es justo lo que se pide tambien en la
+             * posicion sin decodificador. */
             /* El indice se lee UNA vez, igual que el del filtro de dos
              * cortes de abajo - revision a fondo del 08/10/2026, ver el
              * comentario de s_alpf_cw_coeffs. */

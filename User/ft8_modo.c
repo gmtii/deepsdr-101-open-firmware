@@ -7,6 +7,7 @@
 #include "ft8_decoder.h"
 #include "rtc_hw.h"
 #include "waterfall.h"
+#include "dxcc.h"
 #include <string.h>
 
 /* El contador de milisegundos del SysTick. Se declara aqui, como hace el
@@ -132,6 +133,24 @@ static uint32_t s_total;
 static uint32_t s_metidas;
 static uint8_t  s_ultima;
 
+/*
+ * EL PAIS DE CADA RENGLON, APUNTADO AL METERLO - 05/12/2026.
+ *
+ * Para la bandera de la lista. Va en un array aparte y no dentro del
+ * renglon porque el renglon es TEXTO que se pinta tal cual, y meterle un
+ * byte que no se ve es como se consigue que un dia salga en pantalla.
+ *
+ * Son 48 bytes de SRAM y se mueven con las lineas, en el mismo bucle: si
+ * se empujaran en dos sitios distintos, un dia uno de los dos se queda sin
+ * tocar y la lista ensena la bandera del renglon de al lado. Eso no se ve
+ * probando, porque sale una bandera creible al lado de un nombre bueno.
+ *
+ * No va en g_ft8_shared_ram: esa union la comparten varios modos y meter
+ * ahi 48 bytes obliga a repasar todos los solapes para un dato que cabe
+ * de sobra en el bss.
+ */
+static uint8_t s_pais[FT8_MODO_LINEAS];
+
 /* Convertir de float a int16 de 256 en 256: la escala del audio de banda
  * lateral es la del ADC (+/-32768, ver demod_am.c), asi que es un recorte y
  * un redondeo, no una conversion de verdad. El trozo es para no pedir un
@@ -199,6 +218,7 @@ void ft8_modo_start(float fs_hz)
     (void)fs_hz;   /* el decimador lleva la suya compilada: ver FT8_DECIM_INPUT_RATE_HZ */
 
     memset(s_lin, 0, sizeof s_lin);
+    memset(s_pais, DXCC_SIN_PAIS, sizeof s_pais);
     s_total = 0UL;
     s_metidas = 0UL;
     s_ultima = 0U;
@@ -388,6 +408,7 @@ float ft8_modo_ventana_hz(void)
 void ft8_modo_borra(void)
 {
     memset(s_lin, 0, sizeof s_lin);
+    memset(s_pais, DXCC_SIN_PAIS, sizeof s_pais);
     s_ultima = 0U;
     /* s_total NO se pone a cero: es el contador de la sesion, y ademas lo
      * usa main.c para saber si ha llegado algo nuevo. Ponerlo a cero aqui
@@ -567,6 +588,33 @@ void ft8_modo_come(const float *muestras, uint16_t n)
  * cascada, y a cambio el indice 0 es siempre el mas nuevo y quien pinta no
  * tiene que traducir nada.
  */
+
+/*
+ * El pais sale del PROPIO renglon, del ultimo campo, que es donde
+ * ft8_decoder.c escribe el nombre. Asi no hay dos sitios que decidan de
+ * quien es el mensaje: si manana cambia la regla de que indicativo manda
+ * -hoy el ultimo, el que transmite-, cambia en un sitio y la bandera va
+ * detras sola.
+ *
+ * Un renglon sin pais no tiene ultimo campo vacio sino que acaba en el
+ * tabulador, y dxcc_de_nombre("") ya devuelve DXCC_SIN_PAIS.
+ */
+static uint8_t pais_de_linea(const char *txt)
+{
+    const char *ult = txt;
+    const char *p;
+
+    for (p = txt; *p != '\0'; p++) {
+        if (*p == '\t') { ult = p + 1; }
+    }
+    return (ult == txt) ? DXCC_SIN_PAIS : dxcc_de_nombre(ult);
+}
+
+uint8_t ft8_modo_pais(uint8_t i)
+{
+    return (i < (uint8_t)FT8_MODO_LINEAS) ? s_pais[i] : DXCC_SIN_PAIS;
+}
+
 static void linea_nueva(const char *txt)
 {
     uint8_t i;
@@ -574,11 +622,13 @@ static void linea_nueva(const char *txt)
     s_metidas++;
     for (i = (uint8_t)(FT8_MODO_LINEAS - 1U); i > 0U; i--) {
         memcpy(s_lin[i], s_lin[i - 1U], FT8_MODO_LARGO);
+        s_pais[i] = s_pais[i - 1U];
     }
     (void)memset(s_lin[0], 0, FT8_MODO_LARGO);
     for (i = 0U; (i < (uint8_t)(FT8_MODO_LARGO - 1U)) && (txt[i] != '\0'); i++) {
         s_lin[0][i] = txt[i];
     }
+    s_pais[0] = pais_de_linea(s_lin[0]);
 }
 
 void ft8_modo_tick(void)

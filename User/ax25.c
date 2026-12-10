@@ -359,6 +359,99 @@ static uint16_t dir_saca(const uint8_t *d, char *out)
     return (uint16_t)(d[6] & 1U);   /* 1 = esta es la ultima direccion */
 }
 
+/*
+ * ==========================================================================
+ * *** QUE LA COMPROBACION NO BASTA, Y SE VE EN PANTALLA - 24/11/2026. ***
+ * ==========================================================================
+ *
+ * LO QUE SE REPORTO. Una foto en 145,925 MHz, APRS9K6, con el espectro
+ * plano -solo ruido, S4- y dos renglones en el panel de texto:
+ *
+ *     17:05 /QS O;-10>DR^5# -9:&.a
+ *     17:09 kGKtD-10>d3Ko ]-9,P@'6bJ-8:5.....5.B...h...R...o?.9...
+ *
+ * Eso no es una trama. Un indicativo de AX.25 solo puede llevar A-Z y 0-9,
+ * y ahi hay barras, corchetes, comillas y caracteres que ni se imprimen.
+ *
+ * DE DONDE SALE. La comprobacion de AX.25 son DIECISEIS BITS, asi que una
+ * de cada 65.536 cadenas de ruido la pasa por casualidad. Lo unico que
+ * hacia falta era que el ruido abriera tramas candidatas a buen ritmo, y
+ * las abre: el aleatorizador convierte el ruido en bits, el HDLC ve una
+ * bandera 0x7E cada 256 bits por puro azar, y lo que hay entre dos
+ * banderas es una trama candidata.
+ *
+ * MEDIDO, no estimado: con ruido blanco y nada mas, 1.200 minutos de
+ * reloj dan 2.647.406 banderas, 448.102 tramas candidatas -6,2 por
+ * segundo- y NUEVE que pasan la comprobacion. Son MEDIA TRAMA FALSA POR
+ * HORA, y salen en pantalla con su hora delante, indistinguibles de
+ * trafico de verdad para quien mira. Ver sim/ax25_falsas.c.
+ *
+ * Y es peor que un adorno: el que mira la pantalla concluye que ahi
+ * arriba hay alguien. En 145,925 lo que hay es un satelite que pasa unos
+ * minutos al dia, asi que la probabilidad de que la primera trama que vea
+ * un usuario sea mentira no es pequena: es casi uno.
+ *
+ * LA CURA, Y POR QUE ESTA. No se puede alargar la comprobacion -son las
+ * que manda el estandar- pero no hace falta: la trama trae ADEMAS catorce
+ * bytes cuyo contenido esta limitado por el propio estandar. Las
+ * direcciones son seis caracteres corridos un bit, y esos seis solo
+ * pueden ser letras mayusculas, cifras o espacios de relleno.
+ *
+ * Cada caracter admite 37 valores de los 128 posibles, o sea que exigirlo
+ * en las DOS direcciones -doce caracteres- deja pasar 0,289^12, que son
+ * tres de cada diez millones. Media trama falsa por hora pasa a una cada
+ * ochocientos mil anos, y eso SIN tocar una sola trama de verdad: una
+ * trama de verdad cumple esto por definicion, porque el que la emitio no
+ * podia escribir otra cosa en ese campo.
+ *
+ * NO SE EXIGE NADA MAS, a proposito. Los bits reservados del byte de SSID
+ * y la regla de que el relleno vaya al final son del estandar tambien,
+ * pero hay equipos que los tratan con alegria, y lo que esto tiene que
+ * hacer es tirar ruido, no discutir con un TNC raro. Con las direcciones
+ * ya no queda nada que tirar.
+ */
+static uint8_t dir_valida(const uint8_t *d)
+{
+    uint8_t i, utiles = 0U;
+
+    for (i = 0U; i < 6U; i++) {
+        char c = (char)(d[i] >> 1);
+
+        if (c == ' ') { continue; }        /* relleno */
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+            utiles++;
+            continue;
+        }
+        return 0U;
+    }
+    /* Un indicativo entero de espacios no es un indicativo. */
+    return (uint8_t)(utiles != 0U);
+}
+
+static uint8_t direcciones_validas(const uint8_t *d, uint16_t n)
+{
+    uint16_t p = 0U;
+    uint8_t  cuantas = 0U;
+
+    /*
+     * Se recorre la lista entera, no solo las dos primeras: el bit de
+     * menos peso del septimo byte dice "aqui se acaba", y una lista que
+     * NO se acaba dentro de la trama tampoco es una trama. Diez es el
+     * tope del estandar: origen, destino y hasta ocho repetidores.
+     */
+    while (p + 7U <= n && cuantas < 10U) {
+        if (!dir_valida(&d[p])) { return 0U; }
+        cuantas++;
+        if (d[p + 6U] & 1U) {
+            /* Hacen falta las dos primeras, y detras tiene que quedar al
+             * menos el byte de control. */
+            return (uint8_t)(cuantas >= 2U && (uint16_t)(p + 7U) < n);
+        }
+        p = (uint16_t)(p + 7U);
+    }
+    return 0U;
+}
+
 static void trama_texto(const uint8_t *d, uint16_t n)
 {
     char dest[12], orig[12], via[12];
@@ -414,11 +507,15 @@ void ax25_trama_dbg(const uint8_t *d, uint16_t n) { trama_texto(d, n); }
 static void trama_fin(void)
 {
     if (s_n >= AX25_TRAMA_MIN) {
-        if (ax25_fcs(s_trama, s_n) == FCS_BUENO) {
+        if (ax25_fcs(s_trama, s_n) != FCS_BUENO) {
+            s_info.tramas_mal++;
+        } else if (!direcciones_validas(s_trama, s_n)) {
+            /* Paso los dieciseis bits de casualidad. Ver el comentario de
+             * direcciones_validas(): esto NO sale por pantalla. */
+            s_info.tramas_falsas++;
+        } else {
             s_info.tramas_ok++;
             trama_texto(s_trama, s_n);
-        } else {
-            s_info.tramas_mal++;
         }
     }
     s_n = 0U; s_byte = 0U; s_bbits = 0U;

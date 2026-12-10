@@ -1,6 +1,8 @@
 #ifndef DXCC_H
 #define DXCC_H
 
+#include <stdint.h>
+
 /*
  * DE QUE PAIS ES UN INDICATIVO - 25/09/2026.
  *
@@ -30,6 +32,29 @@
 /* El pais de `indicativo`, o 0 si el prefijo no esta en la tabla. La cadena
  * devuelta vive en flash y no hay que liberarla. */
 const char *dxcc_pais(const char *indicativo);
+
+/* Lo que devuelve dxcc_indice() cuando el prefijo no esta. */
+#define DXCC_SIN_PAIS 0xFFU
+
+/*
+ * El INDICE de pais de `indicativo`, o DXCC_SIN_PAIS. Es la misma
+ * busqueda que dxcc_pais() -de hecho esa cuelga de esta- y existe porque
+ * las banderas se guardan por indice; ver bandera.h.
+ */
+uint8_t dxcc_indice(const char *indicativo);
+
+/*
+ * Una suma de la tabla de prefijos, para atar el BD.BIN a ESTA imagen.
+ * Ver el comentario de la funcion en dxcc.c.
+ */
+uint32_t dxcc_suma_tabla(void);
+
+/*
+ * El INDICE del pais que se llama `nombre` EN EL IDIOMA PUESTO, o
+ * DXCC_SIN_PAIS. Es para quien guarda el renglon ya escrito y luego
+ * necesita la bandera; ver el comentario de dxcc.c.
+ */
+uint8_t dxcc_de_nombre(const char *nombre);
 
 /* Cuantos prefijos conoce. Lo usa la ventana de informacion y el banco. */
 unsigned dxcc_cuantos(void);

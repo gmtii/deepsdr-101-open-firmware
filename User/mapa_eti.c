@@ -3,6 +3,9 @@
 #include "dxcc.h"
 #include "idioma.h"
 #include "font_ui_14.h"
+#include "font_ui_14b.h"
+#include "font_ui_18b.h"
+#include "bandera.h"
 #include <math.h>
 
 /* ---------------------------------------------------------------------
@@ -55,6 +58,14 @@ typedef struct {
      *     que el que llama haga las cosas.
      */
     char     extra[MAPA_ETI_EXTRA];
+    /*
+     * La frecuencia de audio y el desfase; ver mapa_eti_dx_t. Van en la
+     * ENTRADA por lo mismo que `extra`: los datos de la ficha tienen que
+     * vivir aqui, o la ficha sale bien o mal segun el orden en que el que
+     * llama haga las cosas.
+     */
+    uint16_t hz;
+    int16_t  dt_x10;
 } eti_t;
 
 static mapa_caja_t s_caja;
@@ -79,6 +90,10 @@ static uint16_t s_sel_min;
 static uint16_t s_sel_km;
 static int16_t  s_sel_az;
 static uint8_t  s_sel_veces;
+/* Ver mapa_eti_dx_t: la frecuencia de audio y el desfase, o
+ * MAPA_ETI_SIN_DATO. */
+static uint16_t s_sel_hz;
+static int16_t  s_sel_dt;
 /* 1 = el elegido es un avion: ni "DX" delante ni pais. Ver mapa_eti.h. */
 static uint8_t  s_sel_avion;
 /* Lo que se sabe del elegido ademas de su nombre: en un avion, su OACI y
@@ -91,8 +106,67 @@ static uint8_t  s_sel_visto;    /* lo han vuelto a ofrecer en este fotograma */
 #define ETI_SEP     6     /* del punto al texto */
 #define ETI_PAD     3     /* del texto al borde de su chapa */
 #define ETI_ALTO    16
-#define ETI_FICHA_H 40
 #define ETI_MARGEN  8
+
+/*
+ * ===================================================================
+ * LA FICHA DEL ELEGIDO, QUE HA CRECIDO - 05/12/2026, por el usuario.
+ * ===================================================================
+ *
+ * Era una tira de 40 px con TODO en un renglon de corrido:
+ *
+ *   DX 4X1UF KM72 · Israel · 3529 km · AZ 92 · -8 dB · hace 0 min
+ *
+ * y eso tenia dos problemas. El primero es que no cabia: con el nombre de
+ * pais mas largo el renglon se pasa del hueco y gfx2_text_in() lo recorta
+ * POR LA DERECHA, o sea que lo que se pierde es "hace N min" -lo ultimo- y
+ * no hay nada en pantalla que diga que se ha perdido. El segundo es que
+ * seis datos seguidos separados por puntos se leen como una sola cosa
+ * larga: para sacar el rumbo hay que ir contando puntos.
+ *
+ * Ahora son 76 px y tres piezas, de izquierda a derecha:
+ *
+ *   la bandera  la grande, 48x32, de BD.BIN. No se pone si no hay fichero
+ *               o si el prefijo no esta en la tabla.
+ *   quien es    "DX 4X1UF KM72" en letra grande.
+ *   lo demas    el resto del mismo renglon de siempre, partido en DOS
+ *               lineas por un separador que caiga bien. Partirlo es lo
+ *               que hace que ya no se recorte nada.
+ *
+ * Las dos ultimas salen de mapa_eti_texto(), que NO se ha tocado: es la
+ * que el banco comprueba entera y la que decide que se dice y que no. Lo
+ * unico que hace el dibujo es cortarla por los separadores.
+ *
+ * HUBO UNA CUARTA PIEZA Y DURO UNA TARDE: una rosa con el rumbo marcado
+ * en el borde y los grados dentro. La quito el usuario nada mas verla, y
+ * tenia razon: el rumbo ya va escrito en el renglon de abajo, asi que lo
+ * unico que anadia era un circulo con un numero suelto que hay que
+ * preguntar que es. No se vuelve a proponer.
+ */
+/* El radio del anillo que rodea al elegido. El punto de una estacion mide
+ * seis pixeles, asi que nueve deja aire alrededor sin taparlo. */
+#define ETI_ANILLO_R   9
+
+#define ETI_FICHA_H   76
+#define FICHA_BAN_X   10     /* donde empieza la bandera grande */
+#define FICHA_TXT_X   70     /* y donde empieza el texto */
+/*
+ * LOS NUMEROS, CADA UNO BAJO SU ROTULO - 06/12/2026, por el usuario.
+ *
+ * Antes iban todos seguidos separados por puntos medios, y seis datos
+ * en fila se leen como una sola cosa larga: para sacar el rumbo habia
+ * que ir contando puntos. Ahora son seis columnas con el rotulo encima
+ * en gris y el numero debajo.
+ *
+ * Seis columnas de 68 px a partir de la 370 terminan en la 778, y el
+ * hueco util de la ficha acaba en la 782. Los peores casos medidos con
+ * font_ui_14b: la distancia "19904" son 45 px, el rotulo mas ancho
+ * ("Audio Hz") 62. Caben los dos.
+ */
+#define FICHA_COL0   370     /* donde empieza la primera columna */
+#define FICHA_COL_W   68     /* y cuanto mide cada una */
+#define FICHA_ROT_Y   16     /* el rotulo, desde el borde de arriba */
+#define FICHA_VAL_Y   38     /* y el numero debajo */
 
 /* ------------------------------------------------------------------ */
 /* Cadenas, sin sprintf: la misma politica que settings.c y main.c.    */
@@ -373,6 +447,49 @@ static uint8_t choca(int16_t ax, int16_t ay, int16_t aw,
     return 1U;
 }
 
+
+/*
+ * De unas coordenadas en centesimas de grado al rumbo desde el QTH
+ * propio: kilometros por el circulo maximo y azimut en grados.
+ *
+ * Una sola copia de la formula en todo el arbol; ver mapa_eti_rumbo().
+ */
+static uint8_t rumbo_desde_qth(int32_t lon_c, int32_t lat_c,
+                               uint16_t *km_out, int16_t *az_out)
+{
+    const float g2r = 3.14159265358979323846f / 180.0f;
+    float la0, lo0, la1, lo1, dla, dlo, a, km, az;
+
+    if (!s_hay_qth) { return 0U; }
+    la0 = (float)s_qth_lat * 0.01f * g2r;
+    lo0 = (float)s_qth_lon * 0.01f * g2r;
+    la1 = (float)lat_c * 0.01f * g2r;
+    lo1 = (float)lon_c * 0.01f * g2r;
+    dla = la1 - la0; dlo = lo1 - lo0;
+    a = sinf(dla * 0.5f) * sinf(dla * 0.5f)
+      + cosf(la0) * cosf(la1) * sinf(dlo * 0.5f) * sinf(dlo * 0.5f);
+
+    /* El recorte de `a` es el mismo que ya hubo que poner en
+     * ft8_decoder.c: en float sale por los dos bordes justo en el QTH
+     * propio y en su antipoda, y sqrtf(1-a) daba NaN. */
+    if (a < 0.0f) { a = 0.0f; }
+    if (a > 1.0f) { a = 1.0f; }
+    km = 6371.0f * 2.0f * atan2f(sqrtf(a), sqrtf(1.0f - a));
+    if (km_out != 0) {
+        *km_out = (uint16_t)((km > 65535.0f) ? 65535.0f : (km + 0.5f));
+    }
+
+    az = atan2f(sinf(dlo) * cosf(la1),
+                cosf(la0) * sinf(la1) - sinf(la0) * cosf(la1) * cosf(dlo))
+         / g2r;
+    if (az < 0.0f) { az += 360.0f; }
+    if (az_out != 0) {
+        int16_t v = (int16_t)(az + 0.5f);
+        *az_out = (v >= 360) ? 0 : v;
+    }
+    return 1U;
+}
+
 /*
  * LOS DATOS DE LA FICHA SALEN DE LA ENTRADA ELEGIDA, Y SE COPIAN EN DOS
  * SITIOS: al tocar y al cerrar la lista.
@@ -401,38 +518,34 @@ static void sel_copia(const eti_t *e)
     s_sel_snr = e->snr;
     s_sel_min = e->minuto;
     s_sel_veces = e->veces;
+    s_sel_hz    = e->hz;
+    s_sel_dt    = e->dt_x10;
     s_sel_avion = e->avion;
     copia(s_sel_extra, e->extra, (uint8_t)sizeof s_sel_extra);
     s_sel_km = 0U;
     s_sel_az = -1;
 
-    if (!s_hay_qth) { return; }
-    {
-        const float g2r = 3.14159265358979323846f / 180.0f;
-        float la0 = (float)s_qth_lat * 0.01f * g2r;
-        float lo0 = (float)s_qth_lon * 0.01f * g2r;
-        float la1 = (float)lat_c * 0.01f * g2r;
-        float lo1 = (float)lon_c * 0.01f * g2r;
-        float dla = la1 - la0, dlo = lo1 - lo0;
-        float a = sinf(dla * 0.5f) * sinf(dla * 0.5f)
-                + cosf(la0) * cosf(la1) * sinf(dlo * 0.5f) * sinf(dlo * 0.5f);
-        float km, az;
+    (void)rumbo_desde_qth(lon_c, lat_c, &s_sel_km, &s_sel_az);
+}
 
-        /* El recorte de `a` es el mismo que ya hubo que poner en
-         * ft8_decoder.c: en float sale por los dos bordes justo en el QTH
-         * propio y en su antipoda, y sqrtf(1-a) daba NaN. */
-        if (a < 0.0f) { a = 0.0f; }
-        if (a > 1.0f) { a = 1.0f; }
-        km = 6371.0f * 2.0f * atan2f(sqrtf(a), sqrtf(1.0f - a));
-        s_sel_km = (uint16_t)((km > 65535.0f) ? 65535.0f : (km + 0.5f));
+/*
+ * LA MISMA CUENTA, PARA QUIEN NO SEA LA ESTACION ELEGIDA - 10/12/2026.
+ *
+ * Nacio porque la pantalla de balizas NCDXF tiene que decir el azimut y
+ * la distancia de la que esta emitiendo, y esa no pasa por la ficha del
+ * mapa: no es una estacion decodificada, es una de dieciocho que estan
+ * escritas en una tabla.
+ *
+ * Se saca a funcion en vez de copiarla alli por lo de siempre en este
+ * arbol: dos copias de una cuenta acaban dando dos numeros distintos.
+ */
+uint8_t mapa_eti_rumbo(const char *loc, uint16_t *km, int16_t *az)
+{
+    int32_t lon_c, lat_c;
 
-        az = atan2f(sinf(dlo) * cosf(la1),
-                    cosf(la0) * sinf(la1) - sinf(la0) * cosf(la1) * cosf(dlo))
-             / g2r;
-        if (az < 0.0f) { az += 360.0f; }
-        s_sel_az = (int16_t)(az + 0.5f);
-        if (s_sel_az >= 360) { s_sel_az = 0; }
-    }
+    if (loc == 0 || !s_hay_qth) { return 0U; }
+    if (!mapa_loc_a_cent(loc, &lon_c, &lat_c)) { return 0U; }
+    return rumbo_desde_qth(lon_c, lat_c, km, az);
 }
 
 uint8_t mapa_eti_pon(const mapa_eti_dx_t *dx)
@@ -560,6 +673,8 @@ uint8_t mapa_eti_pon(const mapa_eti_dx_t *dx)
           (uint8_t)MAPA_ETI_EXTRA);
     s_eti[s_n].snr = dx->snr;
     s_eti[s_n].minuto = dx->minuto;
+    s_eti[s_n].hz = dx->hz;
+    s_eti[s_n].dt_x10 = dx->dt_x10;
     s_eti[s_n].px = px;
     s_eti[s_n].py = py;
     s_eti[s_n].ex = ex;
@@ -604,6 +719,44 @@ void mapa_eti_cierra(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/*
+ * UNA CIRCUNFERENCIA DE UN PIXEL, por el metodo del punto medio.
+ *
+ * gfx2 no tiene primitiva de circulo, y no vale gfx2_rrect() con el radio
+ * a la mitad del lado: rr_tabla() solo llega a RR_TAB_MAX (16), o sea 32
+ * px de diametro, y por encima devuelve un puntero nulo que el bucle de
+ * gfx2_rrect() no mira.
+ *
+ * Son ocho octantes de una vez y solo enteros: ni una raiz ni un seno.
+ * Cada punto es un gfx2_fill() de 1x1, que ya se recorta solo a la banda.
+ */
+static void anillo(gfx2_surf_t *s, int16_t cx, int16_t cy, int16_t r,
+                   gfx2_rgba_t c)
+{
+    int16_t px = 0, py = r;
+    int16_t d = (int16_t)(1 - r);
+
+    if (r < 1) { return; }
+    while (px <= py) {
+        gfx2_fill(s, (int16_t)(cx + px), (int16_t)(cy + py), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx - px), (int16_t)(cy + py), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx + px), (int16_t)(cy - py), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx - px), (int16_t)(cy - py), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx + py), (int16_t)(cy + px), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx - py), (int16_t)(cy + px), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx + py), (int16_t)(cy - px), 1, 1, c);
+        gfx2_fill(s, (int16_t)(cx - py), (int16_t)(cy - px), 1, 1, c);
+        if (d < 0) {
+            d = (int16_t)(d + 2 * px + 3);
+        } else {
+            d = (int16_t)(d + 2 * (px - py) + 5);
+            py--;
+        }
+        px++;
+    }
+}
+
 void mapa_eti_dibuja(gfx2_surf_t *s)
 {
     mapa_tinte_t t;
@@ -646,6 +799,34 @@ void mapa_eti_dibuja(gfx2_surf_t *s)
             }
             gfx2_line(s, x0, y0, x1, y1, gfx2_rgba(t.linea, 170U));
         }
+    }
+
+    /*
+     * EL ANILLO DEL ELEGIDO - 06/12/2026, por el usuario.
+     *
+     * Hasta hoy, al elegir una estacion lo unico que cambiaba en el MAPA
+     * era el color de su rotulo. Con quince rotulos encima de Europa eso
+     * se pierde: la ficha de abajo dice un indicativo y hay que buscarlo
+     * con la vista entre los demas.
+     *
+     * El anillo va alrededor del PUNTO, no del rotulo. El punto es donde
+     * esta la estacion; el rotulo es una chapa que ha quedado a un lado o
+     * a otro segun lo que cupiera, y rodear la chapa seria rodear el
+     * texto en vez del sitio.
+     *
+     * Y va ANTES del bucle de los rotulos, para que ninguna chapa le
+     * quede debajo: un anillo medio tapado parece un arco perdido.
+     *
+     * Dos circunferencias de un pixel y no un disco: el disco taparia la
+     * marca de la estacion, que es lo que el anillo esta senalando.
+     */
+    for (i = 0U; i < s_n; i++) {
+        const eti_t *e = &s_eti[i];
+
+        if (!e->elegida) { continue; }
+        if (e->px == MAPA_ETI_FUERA) { continue; }
+        anillo(s, e->px, e->py, ETI_ANILLO_R, gfx2_rgb(t.casa));
+        anillo(s, e->px, e->py, (int16_t)(ETI_ANILLO_R - 1), gfx2_rgb(t.casa));
     }
 
     for (i = 0U; i < s_n; i++) {
@@ -791,6 +972,138 @@ uint8_t mapa_eti_texto(char *buf, uint8_t tope, uint16_t ahora)
     return i;
 }
 
+/* ------------------------------------------------------------------ */
+/*
+ * EL CORTE DE LA FICHA EN TRES RENGLONES.
+ *
+ * Trabaja SOBRE la cadena que armo mapa_eti_texto(), metiendo ceros en
+ * los separadores. Se hace asi y no armando tres cadenas aparte para que
+ * siga habiendo UN solo sitio que decide que dice la ficha: si manana se
+ * le anade un dato, aparece aqui solo.
+ *
+ * El primer separador parte "quien es" -que va en grande- de lo demas. El
+ * segundo corte se busca en lo demas: el ULTIMO separador con el que la
+ * primera mitad todavia quepa a lo ancho. Si no cabe ni hasta el primero,
+ * no se corta y el tercer renglon se queda vacio; eso lo recortara
+ * gfx2_text_in(), que es lo que pasaba antes con la cadena entera.
+ */
+#define FICHA_SEP_N 4   /* " \xC2\xB7 ": espacio, los dos bytes del punto, espacio */
+
+static char *busca_sep(char *b)
+{
+    char *p;
+
+    for (p = b; *p != '\0'; p++) {
+        if (p[0] == ' ' && (unsigned char)p[1] == 0xC2U
+            && (unsigned char)p[2] == 0xB7U && p[3] == ' ') {
+            return p;
+        }
+    }
+    return (char *)0;
+}
+
+static void parte_en_tres(char *b, int16_t tw, const char **l2, const char **l3)
+{
+    char *p = busca_sep(b);
+    char *resto;
+    char *corte = (char *)0;
+
+    *l2 = "";
+    *l3 = "";
+    if (p == 0) { return; }
+    *p = '\0';
+    resto = p + FICHA_SEP_N;
+    *l2 = resto;
+
+    /*
+     * Y SI CABE ENTERO, NO SE PARTE. Partir por partir deja la ficha con
+     * dos renglones cortos y un hueco en medio cuando con uno bastaba: el
+     * tercer renglon existe para lo que no cabe, no para rellenar.
+     */
+    if (gfx2_text_w(resto, &font_ui_14) <= tw) { return; }
+
+    for (p = busca_sep(resto); p != 0; p = busca_sep(p + FICHA_SEP_N)) {
+        char guarda = *p;
+
+        *p = '\0';
+        if (gfx2_text_w(resto, &font_ui_14) <= tw) { corte = p; }
+        *p = guarda;
+        if (corte != p) { break; }   /* este ya no cabe: los de detras menos */
+    }
+    if (corte != 0) {
+        *corte = '\0';
+        *l3 = corte + FICHA_SEP_N;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lo que hace falta para la ficha con rotulos. Ver FICHA_COL0.        */
+
+/* Dos cifras con cero delante: "07", "23". Para la hora. */
+static uint8_t pon_u2(char *b, uint8_t i, uint8_t tope, uint32_t v)
+{
+    if (v > 99UL) { v = 99UL; }
+    i = pon_car(b, i, tope, (char)('0' + (v / 10UL)));
+    return pon_car(b, i, tope, (char)('0' + (v % 10UL)));
+}
+
+/*
+ * Un numero en DECIMAS, escrito con su coma y su signo: -6 -> "-0,6".
+ * Es para el DT de FT8; ver mapa_eti_dx_t::dt_x10.
+ */
+static uint8_t pon_dec1(char *b, uint8_t i, uint8_t tope, int16_t v)
+{
+    uint32_t a;
+
+    if (v < 0) { i = pon_car(b, i, tope, '-'); a = (uint32_t)(-(int32_t)v); }
+    else       { i = pon_car(b, i, tope, '+'); a = (uint32_t)v; }
+    i = pon_u32(b, i, tope, a / 10UL);
+    i = pon_car(b, i, tope, ',');
+    return pon_car(b, i, tope, (char)('0' + (a % 10UL)));
+}
+
+/*
+ * Grados con UN decimal y su letra: 6150 -> "61,5N", -2500 -> "25,0O".
+ *
+ * Entran en centesimas de grado, que es lo que maneja mapa.c, y salen con
+ * una decima porque es toda la precision que tiene un localizador: un
+ * cuadrado de cuatro letras mide un grado de alto y dos de ancho, asi que
+ * la segunda decima seria inventada.
+ */
+static uint8_t pon_grados(char *b, uint8_t i, uint8_t tope, int32_t cent,
+                          char mas, char menos)
+{
+    char letra = (cent < 0) ? menos : mas;
+    uint32_t a = (uint32_t)((cent < 0) ? -cent : cent);
+    uint32_t d = (a + 5UL) / 10UL;   /* a decimas, redondeando */
+
+    i = pon_u32(b, i, tope, d / 10UL);
+    i = pon_car(b, i, tope, ',');
+    i = pon_car(b, i, tope, (char)('0' + (d % 10UL)));
+    return pon_car(b, i, tope, letra);
+}
+
+/*
+ * UNA COLUMNA DE LA FICHA: el rotulo en gris arriba y el numero debajo.
+ *
+ * El rotulo pesa MENOS que el numero -font_ui_14 y tinta apagada, contra
+ * font_ui_14b- porque es la etiqueta, no el dato. Es el mismo criterio
+ * que el renglon de titulos de las listas.
+ *
+ * `x` es donde EMPIEZA la columna, no donde se centra: los numeros
+ * alineados a la izquierda se comparan de un vistazo entre estaciones, y
+ * centrados no.
+ */
+static void ficha_dato(gfx2_surf_t *s, const mapa_tinte_t *t,
+                       int16_t x, int16_t y, const char *rotulo,
+                       const char *valor)
+{
+    gfx2_text_in(s, x, (int16_t)(y + FICHA_ROT_Y), (int16_t)(FICHA_COL_W - 6),
+                 rotulo, &font_ui_14, gfx2_rgb(t->tinta_off), GFX2_ALIGN_L);
+    gfx2_text_in(s, x, (int16_t)(y + FICHA_VAL_Y), (int16_t)(FICHA_COL_W - 6),
+                 valor, &font_ui_14b, gfx2_rgb(tinta_legible(t)), GFX2_ALIGN_L);
+}
+
 /*
  * EL HUECO DE LETRA QUE TIENE LA FICHA, calculado por la MISMA cuenta que
  * usa el dibujo y no por una copia. Existe para el banco: desde que la
@@ -805,15 +1118,27 @@ static int16_t ficha_hueco(void)
     int16_t x, w;
 
     if (!s_hay_caja) { return 0; }
-    x = (int16_t)(s_caja.x + ETI_MARGEN + 2 * (MAPA_MZ_LADO + ETI_MARGEN));
+    /*
+     * EL ANCHO ENTERO - 05/12/2026. Antes empezaba detras de los dos
+     * mandos del zoom, que vivian en esta misma esquina; desde que se han
+     * mudado arriba a la derecha (ver mz_y() en mapa.c) aqui no hay nada
+     * mas y la ficha coge la franja entera.
+     */
+    x = (int16_t)(s_caja.x + ETI_MARGEN);
     w = (int16_t)(s_caja.x + s_caja.w - ETI_MARGEN - x);
     if (w < 80) { return 0; }
-    return (int16_t)(w - 20);   /* los 10 px de aire de cada lado */
+    return (int16_t)(w - FICHA_TXT_X - 10);
 }
 
 int16_t mapa_eti_ficha_hueco_dbg(void)
 {
     return ficha_hueco();
+}
+
+void mapa_eti_ficha_parte_dbg(char *buf, int16_t tw,
+                              const char **l2, const char **l3)
+{
+    parte_en_tres(buf, tw, l2, l3);
 }
 
 void mapa_eti_caja_dbg(uint8_t i, int16_t *x, int16_t *y, int16_t *w)
@@ -863,17 +1188,157 @@ void mapa_eti_ficha(gfx2_surf_t *s, uint16_t ahora)
     if (mapa_eti_texto(buf, (uint8_t)sizeof buf, ahora) == 0U) { return; }
     mapa_tinte(&t);
 
-    /* A la derecha de los dos mandos del zoom; ver mapa_eti.h. */
-    x = (int16_t)(s_caja.x + ETI_MARGEN + 2 * (MAPA_MZ_LADO + ETI_MARGEN));
+    /* El ancho entero: los mandos del zoom ya no estan aqui. */
+    x = (int16_t)(s_caja.x + ETI_MARGEN);
     y = (int16_t)(s_caja.y + s_caja.h - ETI_MARGEN - ETI_FICHA_H);
     w = (int16_t)(s_caja.x + s_caja.w - ETI_MARGEN - x);
     if (w < 80) { return; }
 
     gfx2_rrect(s, x, y, w, ETI_FICHA_H, 8, gfx2_rgba(t.boton, 225U));
     gfx2_rrect_outline(s, x, y, w, ETI_FICHA_H, 8, 1, gfx2_rgb(t.borde));
-    gfx2_text_in(s, (int16_t)(x + 10), (int16_t)(y + (ETI_FICHA_H - 14) / 2),
-                 (int16_t)(w - 20), buf, &font_ui_14,
-                 gfx2_rgb(tinta_legible(&t)), GFX2_ALIGN_L);
+
+    /*
+     * LA BANDERA GRANDE. Un avion no tiene pais -ver mapa_eti_texto()- y
+     * por eso ni se le busca: "UAL123" empieza por "UA", que en la tabla
+     * es Ucrania, y una bandera equivocada con cara de dato es peor que
+     * ninguna bandera.
+     */
+    if (!s_sel_avion && bandera_hay()) {
+        uint8_t pais = dxcc_indice(s_sel);
+
+        if (pais != DXCC_SIN_PAIS) {
+            (void)bandera_pinta(s, (int16_t)(x + FICHA_BAN_X),
+                                (int16_t)(y + (ETI_FICHA_H - BANDERA_ALTO_G) / 2),
+                                pais, BANDERA_GRANDE);
+        }
+    }
+
+    /* --- quien es, a la izquierda --- */
+    {
+        char b1[48], b2[64];
+        uint8_t i;
+        int16_t tx = (int16_t)(x + FICHA_TXT_X);
+        int16_t tw = (int16_t)(FICHA_COL0 - 10 - FICHA_TXT_X);
+
+        i = 0U;
+        if (!s_sel_avion) { i = pon_txt(b1, i, (uint8_t)sizeof b1, "DX "); }
+        i = pon_txt(b1, i, (uint8_t)sizeof b1, s_sel);
+        if (s_sel_loc[0] != '\0') {
+            i = pon_car(b1, i, (uint8_t)sizeof b1, ' ');
+            i = pon_txt(b1, i, (uint8_t)sizeof b1, s_sel_loc);
+        }
+        b1[i] = '\0';
+
+        /*
+         * EL RENGLON DE DEBAJO: pais y coordenadas en una estacion, OACI
+         * y modelo en un avion. Las coordenadas salen del localizador que
+         * ya esta en la ficha -no se guarda nada mas- y son el CENTRO de
+         * su cuadrado, que es todo lo que un localizador dice.
+         */
+        i = 0U;
+        if (s_sel_avion) {
+            i = pon_txt(b2, i, (uint8_t)sizeof b2, s_sel_extra);
+        } else {
+            const char *pais = dxcc_pais(s_sel);
+
+            if (pais != 0) { i = pon_txt(b2, i, (uint8_t)sizeof b2, pais); }
+            if (s_sel_loc[0] != '\0') {
+                int32_t lon_c = 0, lat_c = 0;
+
+                if (mapa_loc_a_cent(s_sel_loc, &lon_c, &lat_c)) {
+                    if (i > 0U) { i = pon_punto(b2, i, (uint8_t)sizeof b2); }
+                    i = pon_grados(b2, i, (uint8_t)sizeof b2, lat_c, 'N', 'S');
+                    i = pon_car(b2, i, (uint8_t)sizeof b2, ' ');
+                    i = pon_grados(b2, i, (uint8_t)sizeof b2, lon_c, 'E', 'O');
+                }
+            }
+        }
+        if (s_sel_veces > 1U) {
+            i = pon_punto(b2, i, (uint8_t)sizeof b2);
+            i = pon_car(b2, i, (uint8_t)sizeof b2, 'x');
+            i = pon_u32(b2, i, (uint8_t)sizeof b2, (uint32_t)s_sel_veces);
+        }
+        b2[i] = '\0';
+
+        gfx2_text_in(s, tx, (int16_t)(y + 10), tw, b1, &font_ui_18b,
+                     gfx2_rgb(tinta_legible(&t)), GFX2_ALIGN_L);
+        gfx2_text_in(s, tx, (int16_t)(y + 40), tw, b2, &font_ui_14,
+                     gfx2_rgb(tinta_legible(&t)), GFX2_ALIGN_L);
+    }
+
+    /* --- y los numeros, cada uno bajo su rotulo --- */
+    {
+        char v[16];
+        uint8_t k = 0U;
+        int16_t cx = (int16_t)(x + FICHA_COL0);
+
+        /* Distancia */
+        if (s_sel_km > 0U) {
+            uint8_t n = pon_u32(v, 0U, (uint8_t)sizeof v, (uint32_t)s_sel_km);
+            v[n] = '\0';
+            ficha_dato(s, &t, cx, y, tr("Dist km", "Dist km"), v);
+        }
+        cx = (int16_t)(cx + FICHA_COL_W);
+        /* Rumbo */
+        if (s_sel_az >= 0) {
+            uint8_t n = pon_u32(v, 0U, (uint8_t)sizeof v, (uint32_t)s_sel_az);
+            v[n] = '\0';
+            ficha_dato(s, &t, cx, y, tr("Rumbo", "Bearing"), v);
+        }
+        cx = (int16_t)(cx + FICHA_COL_W);
+        /*
+         * De un avion de HFDL no se sabe ni la señal ni cuando se oyo -la
+         * tabla guarda cuantas veces, no con cuanta- y los otros tres son
+         * de FT8 y de nadie mas. Las columnas que no se saben SE QUEDAN
+         * VACIAS: un rotulo con un hueco debajo dice "no se sabe", y un
+         * cero diria otra cosa.
+         */
+        if (!s_sel_avion) {
+            uint8_t n = 0U;
+
+            if (s_sel_snr < 0) {
+                n = pon_car(v, n, (uint8_t)sizeof v, '-');
+                n = pon_u32(v, n, (uint8_t)sizeof v, (uint32_t)(-s_sel_snr));
+            } else {
+                n = pon_car(v, n, (uint8_t)sizeof v, '+');
+                n = pon_u32(v, n, (uint8_t)sizeof v, (uint32_t)s_sel_snr);
+            }
+            v[n] = '\0';
+            ficha_dato(s, &t, cx, y, tr("SNR dB", "SNR dB"), v);
+        }
+        cx = (int16_t)(cx + FICHA_COL_W);
+        if (s_sel_dt != (int16_t)MAPA_ETI_SIN_DATO) {
+            uint8_t n = pon_dec1(v, 0U, (uint8_t)sizeof v, s_sel_dt);
+            v[n] = '\0';
+            ficha_dato(s, &t, cx, y, tr("DT s", "DT s"), v);
+        }
+        cx = (int16_t)(cx + FICHA_COL_W);
+        if (s_sel_hz != (uint16_t)MAPA_ETI_SIN_DATO) {
+            uint8_t n = pon_u32(v, 0U, (uint8_t)sizeof v, (uint32_t)s_sel_hz);
+            v[n] = '\0';
+            ficha_dato(s, &t, cx, y, tr("Audio", "Audio"), v);
+        }
+        cx = (int16_t)(cx + FICHA_COL_W);
+        /*
+         * LA HORA A LA QUE SE OYO, Y NO "HACE N MIN" - 06/12/2026, por el
+         * usuario con la foto de otra version delante.
+         *
+         * Y es mejor dato: "hace 3 min" obliga a saber que hora es para
+         * situarlo, y ademas envejece solo mientras lo miras. La hora a la
+         * que entro no cambia, y es la misma que sale en la lista, asi que
+         * las dos pantallas dicen lo mismo y se pueden comparar.
+         */
+        if (!s_sel_avion && s_sel_min < 1440U) {
+            uint8_t n = 0U;
+
+            n = pon_u2(v, n, (uint8_t)sizeof v, (uint32_t)(s_sel_min / 60U));
+            n = pon_car(v, n, (uint8_t)sizeof v, ':');
+            n = pon_u2(v, n, (uint8_t)sizeof v, (uint32_t)(s_sel_min % 60U));
+            v[n] = '\0';
+            ficha_dato(s, &t, cx, y, tr("Oída", "Heard"), v);
+        }
+        (void)k;
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -957,6 +1422,8 @@ void mapa_eti_suelta(void)
     s_sel_veces = 0U;
     s_sel_snr = 0;
     s_sel_min = 0U;
+    s_sel_hz = (uint16_t)MAPA_ETI_SIN_DATO;
+    s_sel_dt = (int16_t)MAPA_ETI_SIN_DATO;
     s_sel_avion = 0U;
     s_sel_extra[0] = '\0';
 }

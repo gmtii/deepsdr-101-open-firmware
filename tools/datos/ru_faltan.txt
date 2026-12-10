@@ -1,0 +1,182 @@
+
+ (good 
+ --
+ -> 
+ ago
+ bps, 
+ clusters
+ more days to measure
+ ms polls, 
+ ok
+ s/day
+,
+, bits 
+, offset 
+-\tset the clock first
+0
+1
+10 m
+11 m
+12 m
+120 m
+13 m
+15 m
+16 m
+160 m
+17 m
+19 m
+1x fine
+1x fine (not now)
+2
+2 m
+20 m
+22 m
+2200 m
+25 m
+3
+30 m
+31 m
+4
+40 m
+41 m
+48k audio + CAT
+49 m
+5
+6
+6 m
+60 m
+630 m
+7
+70 cm
+75 m
+8
+80 m
+9
+90 m
+ACS
+AGC
+APRS
+APRS SAT
+AX.25 at 9600
+Aircraft
+Argentina
+Attenuator
+Audio
+Australia
+Auto
+Auto lock
+BMP 16 bit
+BMP 24 bit
+Bandwidth
+Baud rate
+Bearing
+Blanker
+Bus slew rate
+Bytes
+CAREFUL, your clock is nearly half a minute out: 
+CB
+CW speed
+Canada
+Chemistry
+DFU mode
+DT s
+Dist km
+FAX 14
+FAX 4
+FAX 8
+FM
+FM OIRT
+Fax speed
+Finland
+Flash
+Func
+GQRX
+Gain
+Gain 
+HF
+Hawaii
+Heard
+Hong Kong
+I/Q mirror
+I/Q quadrature
+IPA accelerator
+Inferno
+Israel
+Japan
+Kenwood TS-2000 CAT
+Kenya
+LW
+MCU
+MHz
+MW
+Madeira
+Magma
+Misc
+Mod folder empty
+Modules
+NAVTEX
+NAVTEX-HF
+NAVTEX-N
+NCO
+NDB
+New Zealand
+No Mod folder
+Noise
+Noise red.
+Noise reduction
+Notch
+Peru
+Plasma
+Probe 
+Propagation
+QTH
+RDS
+RF AGC
+RF filter
+RTC
+RTTY shift
+Russia
+S4285
+S4415
+S4481
+S4529
+S4538
+SAT 9K6
+SCAN
+SNR dB
+SRAM
+SSTV 20
+SSTV 40
+Sampling
+Scanner
+Shift
+South Africa
+Squelch
+Sri Lanka
+Stack
+Stick USB
+Switch to LO / HI
+Sync
+TCM
+Touch calibration
+Turbo
+USB serial port
+United Nations
+United States
+VHF/UHF
+VLF
+Venezuela
+Viridis
+WebSDR
+Zoom
+copy a .BIN
+correcting 
+dir 
+drift: 
+kHz
+nr
+only sends the minute edge, :10-:30 and :40-:00
+pre 
+press Apply: sets minute and second, by 
+sets 
+use WWV/BPM/MSF

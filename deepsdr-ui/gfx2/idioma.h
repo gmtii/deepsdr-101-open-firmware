@@ -42,9 +42,44 @@
  * sitios de main.c y cambiarlo es otro trabajo, no este.
  */
 
+/*
+ * ======================================================================
+ * UN BINARIO POR IDIOMA - 16/11/2026
+ * ======================================================================
+ *
+ * Decision del dueño. La radio llevaba las dos cadenas de cada texto
+ * dentro de la misma imagen y elegia en caliente, y eso costaba **16.600
+ * bytes medidos** de los 491.520 que caben: con 216 libres, el 3,4% del
+ * total estaba en un idioma que ese usuario no va a leer nunca.
+ *
+ * Con IDIOMA_UNICO_ES o IDIOMA_UNICO_EN:
+ *
+ *   - IDIOMA_N pasa a 1, asi que texto_t -que es const char *[IDIOMA_N]-
+ *     deja de ser un par. Eso parte TAMBIEN las tablas grandes que no usan
+ *     tr(): los paises del DXCC, las bandas, los nombres de ajustes, los
+ *     temas. Son dos tercios de la ganancia.
+ *   - IDIOMA_ES e IDIOMA_EN valen los dos 0. No es una chapuza: son el
+ *     indice del unico idioma que hay, y asi los `label[IDIOMA_ES]` que
+ *     hay sueltos por main.c siguen indexando dentro de la tabla sin
+ *     tocarlos. Lo que SI cambia es que el UART deja de hablar siempre
+ *     espanol: habla el idioma de la imagen.
+ *   - tr() desaparece: no queda ni la llamada ni la cadena que no toca.
+ *   - idioma() es una constante, asi que el compilador dobla los
+ *     `nombre[idioma()]` a `nombre[0]` y no queda indexacion en marcha.
+ *
+ * Y el boton de Idioma se va de Ajustes, porque ya no hay nada que
+ * alternar. Decision del dueño tambien: ese hueco vale mas para otra cosa.
+ */
+#if defined(IDIOMA_UNICO_ES) || defined(IDIOMA_UNICO_EN)
+#define IDIOMA_UNICO 1
+#define IDIOMA_ES 0U
+#define IDIOMA_EN 0U
+#define IDIOMA_N  1U
+#else
 #define IDIOMA_ES 0U
 #define IDIOMA_EN 1U
 #define IDIOMA_N  2U
+#endif
 
 /*
  * El tipo de un texto de tabla. Se declara en el struct como
@@ -57,7 +92,13 @@ typedef const char *texto_t[IDIOMA_N];
 
 /* Inicializador de un texto_t. El orden es el mismo que el de los dos
  * argumentos de tr(): espanol primero, siempre. */
+#ifdef IDIOMA_UNICO_ES
+#define T(es, en) { (es) }
+#elif defined(IDIOMA_UNICO_EN)
+#define T(es, en) { (en) }
+#else
 #define T(es, en) { (es), (en) }
+#endif
 
 /* Idioma actual, IDIOMA_ES o IDIOMA_EN. Nunca devuelve otra cosa. */
 uint8_t idioma(void);
@@ -74,6 +115,45 @@ uint8_t idioma_alterna(void);
  * traduccion se escribe la misma cadena dos veces, a proposito y a la
  * vista, en vez de dejar un 0 que se vea como hueco en blanco. */
 const char *tr(const char *es, const char *en);
+
+/*
+ * Con un solo idioma no hay nada que decidir en marcha: el otro literal no
+ * llega ni al compilador, asi que no ocupa. Y idioma() es una constante
+ * para que los `nombre[idioma()]` se doblen a `nombre[0]`.
+ */
+#ifdef IDIOMA_UNICO_ES
+#define tr(es, en) (es)
+#define idioma()   0U
+#elif defined(IDIOMA_UNICO_EN)
+#define tr(es, en) (en)
+#define idioma()   0U
+#endif
+
+/*
+ * ELEGIR ENTRE DOS TABLAS SUELTAS, las que no pasan por tr() ni por T().
+ * Con los dos idiomas se decide en marcha; con uno solo se decide al
+ * compilar, que ademas deja la otra tabla sin usar y el enlazador la tira.
+ *
+ * Hace falta porque con IDIOMA_UNICO los dos indices valen 0, asi que un
+ * `idioma() == IDIOMA_EN` escrito a mano es SIEMPRE cierto y elegiria
+ * ingles tambien en la imagen espanola. Un fallo mudo: compila, enlaza y
+ * enseña el idioma que no es.
+ */
+/*
+ * El `1 ?` y el `0 ?` no son adorno: sin tocar la tabla que no toca, el
+ * compilador la da por NO USADA y -Werror=unused-variable tumba la
+ * compilacion. Con el ternario constante las dos cuentan como usadas, pero
+ * se dobla en tiempo de compilacion y no queda ni una referencia a la otra,
+ * asi que el enlazador se la lleva igual. Comprobado midiendo el binario,
+ * que es la unica forma de saberlo.
+ */
+#ifdef IDIOMA_UNICO_ES
+#define PAR_IDIOMA(es, en) (1 ? (es) : (en))
+#elif defined(IDIOMA_UNICO_EN)
+#define PAR_IDIOMA(es, en) (0 ? (es) : (en))
+#else
+#define PAR_IDIOMA(es, en) ((idioma() == IDIOMA_EN) ? (en) : (es))
+#endif
 
 /* Nombre del idioma para el propio boton. En ES dice "Espanol", en EN
  * dice "English": cada uno en su idioma, que es lo que espera quien no

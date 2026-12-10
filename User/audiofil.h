@@ -43,7 +43,7 @@
 #define AUDIOFIL_LO_MIN   0.0f
 #define AUDIOFIL_LO_MAX   1000.0f
 #define AUDIOFIL_HI_MIN   300.0f
-#define AUDIOFIL_HI_MAX   6000.0f
+#define AUDIOFIL_HI_MAX   9900.0f
 #define AUDIOFIL_ANCHO_MIN 200.0f     /* hi - lo nunca baja de aqui */
 
 /*

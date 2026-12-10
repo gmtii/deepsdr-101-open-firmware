@@ -12,6 +12,7 @@
 
 static uint8_t s_idioma = IDIOMA_ES;
 
+#undef idioma
 uint8_t idioma(void)
 {
     /*
@@ -35,6 +36,8 @@ uint8_t idioma_alterna(void)
     return idioma();
 }
 
+#undef tr
+#undef idioma
 const char *tr(const char *es, const char *en)
 {
     if (idioma() == IDIOMA_EN) {
