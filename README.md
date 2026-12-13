@@ -14,7 +14,7 @@ repositorio se tomó midiendo y no a ojo.
 > No secuestramos ni bloqueamos ningún dispositivo.**
 
 `V6.99` · cargador `v2.21` · **tres idiomas, dos chips**:
-**cuatro imágenes: un chip por carpeta, un idioma por fichero.** Copia la
+**seis imágenes: un chip por carpeta, un idioma por fichero.** Copia la
 de tu chip y tu idioma al pincho **sin renombrarla** y reinicia:
 
 `450/UPD_ES.BIN` 485,080 B CRC `2D9DE639` ·
@@ -559,7 +559,7 @@ in this repository was made by measuring rather than by eye.
 > to the original one at any time. We do not hold or lock any device.**
 
 `V6.99` · bootloader `v2.21` · **three languages, two chips**:
-**four images: one folder per chip, one file per language.** Copy the one
+**six images: one folder per chip, one file per language.** Copy the one
 for your chip and your language to the stick **without renaming it** and
 reboot:
 

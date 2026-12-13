@@ -724,6 +724,7 @@ comprueba-fw:
 	@python3 tools/chf_ancho_check.py .
 	@python3 tools/pais_off_check.py .
 	@python3 tools/vlf_zoom_check.py .
+	@python3 tools/imagenes_check.py
 	@python3 tools/escala_check.py
 	@python3 tools/sitios_check.py
 	@python3 tools/emisoras_check.py
