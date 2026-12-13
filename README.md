@@ -13,16 +13,16 @@ repositorio se tomó midiendo y no a ojo.
 > grabar este firmware y volver al firmware original en cualquier momento.
 > No secuestramos ni bloqueamos ningún dispositivo.**
 
-`V6.98` · cargador `v2.20` · **tres idiomas, dos chips**:
+`V6.99` · cargador `v2.21` · **tres idiomas, dos chips**:
 **cuatro imágenes: un chip por carpeta, un idioma por fichero.** Copia la
 de tu chip y tu idioma al pincho **sin renombrarla** y reinicia:
 
-`450/UPD_ES.BIN` 487,200 B CRC `008ABBEF` ·
-`450/UPD_EN.BIN` 486,528 B CRC `D7DE18CE` ·
-`450/UPD_RU.BIN` 490,788 B CRC `6A822C84` (GD32F450VET6, 512 kB) ·
-`470/UPD_ES.BIN` 487,216 B CRC `3F8B70A6` ·
-`470/UPD_EN.BIN` 486,552 B CRC `78BC6623` ·
-`470/UPD_RU.BIN` 493,192 B CRC `BCF6BE07` (GD32F470VGT6, 1024 kB) ·
+`450/UPD_ES.BIN` 485,080 B CRC `2D9DE639` ·
+`450/UPD_EN.BIN` 484,380 B CRC `EA7802F1` ·
+`450/UPD_RU.BIN` 491,260 B CRC `F676242C` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 485,104 B CRC `7B272271` ·
+`470/UPD_EN.BIN` 484,404 B CRC `10A3C475` ·
+`470/UPD_RU.BIN` 491,292 B CRC `89450C58` (GD32F470VGT6, 1024 kB) ·
 **325 comprobaciones en verde, 0 fallos** (`make comprueba`)
 
 🇬🇧 [English below](#deepsdr-101--open-firmware) · 📘
@@ -357,6 +357,13 @@ El manual explica todo esto con más detalle, pantalla por pantalla:
 Hace falta `arm-none-eabi-gcc` y `make`. El fichero de reglas se llama
 `GNUmakefile` (no `Makefile`) y las reglas largas viven en `reglas.mk`.
 
+**Los binarios publicados salen de GCC 15.2.1** (xPack GNU Arm Embedded,
+`arm-none-eabi-gcc 15.2.1 20251203`). Con otra versión compila igual, pero
+los tamaños y los CRC de abajo no van a cuadrar: hasta la V6.98 se usaba
+13.2.1 y el mismo código salía unos 3,3 kB más gordo. Eso importa en el
+chip de 512 kB, donde la imagen rusa con el juego completo de glifos
+cirílicos entra con 260 bytes de margen y con 13.2.1 no entraba.
+
 ```sh
 make update      # compila y deja update.bin listo, con su cabecera y su CRC32
 make             # sólo compila
@@ -465,18 +472,18 @@ comprobar.
 ## Estado
 
 ```
-  VERSION V6.98          CARGADOR v2.20
+  VERSION V6.99          CARGADOR v2.21
   update.bin  +  update_470.bin      <- 450VET6 (512 kB)  /  470VGT6 (1024 kB)
   customboot.bin  +  customboot_470.bin                   BD.BIN
   ZONA ALTA  671.744 de  847.872   libre 176.128  (294.909 aviones,
                                      216.313 emisoras, 5.592 la fuente, 29.424 BAND)
-  FLASH   487.200 de 491.520   libre  4.320   <- UNA region, sin desvan
-  FLASH 470  487.216 de 1.015.808 libre 528.592 <- el mismo codigo, otro .ld
-  CARGADOR 31.772 de  32.768   libre     996   <- DOS sectores, no tres
-  RAM     195.948 de 196.608   libre   660   <- .bss + .data + .noinit
-  RAM 470    195.948 de 458.752  libre 262.804  <- 448 kB contiguos
+  FLASH   485.080 de 491.520   libre  6.440   <- UNA region, sin desvan
+  FLASH 470  485.104 de 1.015.808 libre 530.704 <- el mismo codigo, otro .ld
+  CARGADOR 31.132 de  32.768   libre     1.636   <- DOS sectores, no tres
+  RAM     195.972 de 196.608   libre   636   <- .bss + .data + .noinit
+  RAM 470    195.972 de 458.752  libre 262.780  <- 448 kB contiguos
   TCM      58.864 de  65.536   libre   6.672   <- y eso ES la pila
-  PILA      4.680 de  6.672    margen  1.992 (30%)  <- CON anidamiento
+  PILA      4.644 de  6.672    margen  2.028 (30%)  <- CON anidamiento
   avisos del compilador  0     comprobaciones  todas en verde
 ```
 
@@ -551,17 +558,17 @@ in this repository was made by measuring rather than by eye.
 > It is also entirely reversible: anyone can flash this firmware and go back
 > to the original one at any time. We do not hold or lock any device.**
 
-`V6.98` · bootloader `v2.20` · **three languages, two chips**:
+`V6.99` · bootloader `v2.21` · **three languages, two chips**:
 **four images: one folder per chip, one file per language.** Copy the one
 for your chip and your language to the stick **without renaming it** and
 reboot:
 
-`450/UPD_ES.BIN` 487,200 B CRC `008ABBEF` ·
-`450/UPD_EN.BIN` 486,528 B CRC `D7DE18CE` ·
-`450/UPD_RU.BIN` 490,788 B CRC `6A822C84` (GD32F450VET6, 512 kB) ·
-`470/UPD_ES.BIN` 487,216 B CRC `3F8B70A6` ·
-`470/UPD_EN.BIN` 486,552 B CRC `78BC6623` ·
-`470/UPD_RU.BIN` 493,192 B CRC `BCF6BE07` (GD32F470VGT6, 1024 kB) ·
+`450/UPD_ES.BIN` 485,080 B CRC `2D9DE639` ·
+`450/UPD_EN.BIN` 484,380 B CRC `EA7802F1` ·
+`450/UPD_RU.BIN` 491,260 B CRC `F676242C` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 485,104 B CRC `7B272271` ·
+`470/UPD_EN.BIN` 484,404 B CRC `10A3C475` ·
+`470/UPD_RU.BIN` 491,292 B CRC `89450C58` (GD32F470VGT6, 1024 kB) ·
 **325 checks green, 0 failures** (`make comprueba`)
 
 📘 [User manual (PDF, ES + EN)](DeepSDR_Reload_Manual-ES-EN.pdf)
@@ -752,6 +759,13 @@ enters DFU and the radio can be reflashed over USB.
 
 You need `arm-none-eabi-gcc` and `make`. The rules file is called `GNUmakefile`
 (not `Makefile`); the long rules live in `reglas.mk`.
+
+**The published binaries come from GCC 15.2.1** (xPack GNU Arm Embedded,
+`arm-none-eabi-gcc 15.2.1 20251203`). Another version builds fine, but the
+sizes and CRCs below will not match: up to V6.98 this used 13.2.1 and the
+same code came out some 3.3 kB bigger. That matters on the 512 kB chip,
+where the Russian image with the full set of Cyrillic glyphs fits with 260
+bytes to spare and did not fit with 13.2.1 at all.
 
 ```sh
 make update      # builds and leaves update.bin ready, header and CRC32 included

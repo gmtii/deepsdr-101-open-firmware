@@ -59,6 +59,21 @@ typedef struct {
  * pierde en silencio. Ver el comentario de mide() en ui_grid.c. */
 uint16_t ui_grid_recortes(void);
 
+/* R8 LPF: one track, 0..180 MHz; only the LPF grid uses it. */
+#define UIG_LPF_X 40
+#define UIG_LPF_Y 350
+#define UIG_LPF_SCALE 4
+static inline int32_t ui_grid_lpf_mhz(uint16_t x)
+{
+    int32_t v = ((int32_t)x - UIG_LPF_X + 2) / UIG_LPF_SCALE;
+    return v < 1 ? 1 : v;
+}
+static inline uint8_t ui_grid_lpf_pick(uint32_t edges, uint16_t x)
+{
+    int32_t v = 2 * ((int32_t)x - UIG_LPF_X);
+    uint8_t a = (uint8_t)edges, b = (uint8_t)(edges >> 8), c = (uint8_t)(edges >> 16);
+    return (uint8_t)((v > (a + b) * UIG_LPF_SCALE) + (v > (b + c) * UIG_LPF_SCALE));
+}
 typedef struct {
     const char     *titulo;               /* cabecera de la pagina */
     uint8_t         pagina;               /* 0..paginas-1 */
@@ -71,6 +86,7 @@ typedef struct {
                                            * ninguna */
     const char     *nav[2];               /* rotulos del pie */
     uint8_t         nav_on[2];            /* 1 = habilitado */
+    uint32_t lpf; /* zero in ordinary grids */
 } ui_grid_state_t;
 
 void ui_grid_draw(const ui_grid_state_t *st);

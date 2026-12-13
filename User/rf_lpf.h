@@ -31,6 +31,13 @@
  * and PA5 as push-pull outputs and applies the range-1 (lowest)
  * filter as a safe default. */
 void rf_lpf_init(void);
+/* R8: three ordered switch thresholds in MHz; physical cutoffs unchanged. */
+#define RF_LPF_DEFAULT (37UL | (61UL << 8) | (121UL << 16))
+#define RF_LPF_EDGE(v, i) ((uint8_t)((v) >> (8U * (i))))
+uint32_t rf_lpf_config(void);
+uint8_t rf_lpf_active(void);
+void rf_lpf_config_set(uint32_t value);
+void rf_lpf_edit(uint8_t index, int32_t mhz);
 
 /* Selects the filter range appropriate for `freq_hz`. Frequencies
  * above 180MHz clamp to range 4 (with a UART warning); the MS5351

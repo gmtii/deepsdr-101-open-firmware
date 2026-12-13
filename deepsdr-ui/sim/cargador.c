@@ -555,12 +555,13 @@ int main(int argc, char **argv)
         static const struct { const char *d11; const char *txt; } k_n[] = {
             { "UPDATE  BIN", "UPDATE.BIN" },
             { "UPD_ES  BIN", "UPD_ES.BIN" },
-            { "UPD_EN  BIN", "UPD_EN.BIN" }
+            { "UPD_EN  BIN", "UPD_EN.BIN" },
+            { "UPD_RU  BIN", "UPD_RU.BIN" }
         };
         unsigned k;
         char que[80];
 
-        printf("\n  los tres nombres que acepta el cargador\n");
+        printf("\n  los cuatro nombres que acepta el cargador\n");
         for (k = 0U; k < sizeof k_n / sizeof k_n[0]; k++) {
             w25q_reset(); monta(); fmc_sim_reset();
             pon_update_como(k_n[k].d11, fichero_n, 0, 1U);

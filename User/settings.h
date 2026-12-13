@@ -434,6 +434,7 @@ typedef enum {
      * Al final de la lista, como manda el comentario de SET_X_IDIOMA.
      */
     SET_X_RBW_FINA,     /* 0 = normal, 1 = 512 bins */
+    SET_X_LPF_EDGES,
     SET_X_N
 } settings_extra_id_t;
 

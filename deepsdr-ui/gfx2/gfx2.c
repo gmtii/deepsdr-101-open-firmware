@@ -981,11 +981,6 @@ static const gfx2_glyph_t *glyph_for(const gfx2_font_t *f, uint16_t cp)
 #include "font_ui_14b.h"
 #include "font_ui_18b.h"
 #include "font_ru_matched.h"
-#include "font_ui_11.h"
-#include "font_ui_14.h"
-#include "font_ui_14b.h"
-#include "font_ui_18b.h"
-#include "font_ru_matched.h"
 
 typedef struct {
     const uint8_t (*meta)[5];

@@ -110,7 +110,14 @@ static const peor_t k_peores[] = {
      * lado de la banda lateral del armonico, de cuando otra version de
      * este firmware la daba la vuelta por programa-, que ya no existe: la
      * vuelta se la lleva el oscilador y no hay nada que elegir. */
-    { "Filtro RF", "4: 121-180", "4: 121-180" },
+    /* 10/12/2026: la celda del filtro de entrada pasa a llamarse LPF y a
+     * enseñar cual esta puesto. El peor caso es el forzado a mano, que es
+     * el unico que escribe dos cosas en la celda. */
+    { "LPF", "LPF 4", "LPF 4" },
+    { "Restablecer", "37 / 61 / 121", "37 / 61 / 121" },
+    { "1 > 2", "180 MHz", "180 MHz" },
+    { "2 > 3", "180 MHz", "180 MHz" },
+    { "3 > 4", "180 MHz", "180 MHz" },
     { "Reposo", "tocar", "tap" },
     { "Calibrar táctil", "tocar", "tap" },
     { "Calibrar PPM", "tocar", "tap" },

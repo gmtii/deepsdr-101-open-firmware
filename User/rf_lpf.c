@@ -84,6 +84,29 @@ static uint8_t s_zona_arm;
 /* Lo ultimo que se eligio, para poder rehacer la eleccion cuando lo que
  * cambia no es la frecuencia sino la zona. */
 static uint32_t s_ultima_hz;
+static uint32_t s_edges = RF_LPF_DEFAULT;
+uint32_t rf_lpf_config(void) { return s_edges; }
+uint8_t rf_lpf_active(void) { return s_current; }
+__attribute__((optimize("Oz")))
+void rf_lpf_config_set(uint32_t value)
+{
+    uint8_t a = RF_LPF_EDGE(value, 0), b = RF_LPF_EDGE(value, 1);
+    uint8_t c = RF_LPF_EDGE(value, 2);
+    if (!a || a >= b || b >= c || c > 180U || value >> 24 || value == s_edges) { return; }
+    s_edges = value;
+    if (s_current) { (void)rf_lpf_select(s_ultima_hz); }
+}
+__attribute__((optimize("Oz")))
+void rf_lpf_edit(uint8_t index, int32_t mhz)
+{
+    if (index >= 3U) { return; }
+    int32_t lo = index ? RF_LPF_EDGE(s_edges, index - 1U) + 1 : 1;
+    int32_t hi = index == 2U ? 180 : RF_LPF_EDGE(s_edges, index + 1U) - 1;
+    if (mhz < lo) { mhz = lo; }
+    if (mhz > hi) { mhz = hi; }
+    uint32_t shift = 8U * index;
+    rf_lpf_config_set((s_edges & ~(255UL << shift)) | ((uint32_t)mhz << shift));
+}
 
 uint32_t rf_lpf_tope_hz(void)
 {
@@ -176,6 +199,8 @@ void rf_lpf_rango_fija(uint8_t r)
     if (r >= 1U) {
         apply((uint8_t)(r - 1U));
         s_current = r;
+    } else {
+        (void)rf_lpf_select(s_ultima_hz);
     }
 }
 
@@ -261,7 +286,7 @@ uint8_t rf_lpf_select(uint32_t freq_hz)
         idx = 3U;
     } else {
         for (idx = 0U; idx < 3U; idx++) {
-            if (freq_hz <= ranges[idx].max_hz) {
+            if (freq_hz < (uint32_t)RF_LPF_EDGE(s_edges, idx) * 1000000UL) {
                 break;
             }
         }

@@ -38,7 +38,7 @@ k_aj_tabla[AJ_TABLA_N] = {
     { { "Puente", "Bridge" }, 2 },
     { { "Cascada", "Waterfall" }, 2 },
     { { "NCO", "NCO" }, 2 },
-    { { "Filtro RF", "RF filter" }, 2 },
+    { { "LPF", "LPF" }, 2 },
     { { "Altavoz", "Speaker" }, 4 },
     { { "Muestreo", "Sampling" }, 4 },
     { { "Filtro FM", "FM filter" }, 4 },

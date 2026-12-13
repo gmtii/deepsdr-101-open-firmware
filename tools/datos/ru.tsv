@@ -1,7 +1,3 @@
-# Ingles\tRuso. La clave es la cadena INGLESA, que es la que no
-# cambia entre su arbol y el nuestro. Generado una vez con
-# tools/ru_extrae.py del arbol del colaborador; se edita a mano
-# para anadir lo que falte.
   (end)	  (конец)
   best probes 	  лучш. пробы 
   ·  tap: delete	  - удалить
@@ -33,6 +29,10 @@
  received - two of them must match	 принято - нужны 2 совпадения
  seg, count 	 s, счёт 
  slow	 отстают
+# Ingles\tRuso. La clave es la cadena INGLESA, que es la que no
+# cambia entre su arbol y el nuestro. Generado una vez con
+# para anadir lo que falte.
+# tools/ru_extrae.py del arbol del colaborador; se edita a mano
 %  level 	%  уровень 
 %d s so far (WSPR needs 360)	%d s (WSPR нужно 360)
 %d.%d Bd   active %d%%	%d,%d Bd   актив. %d%%
@@ -271,6 +271,7 @@ Reading RDS	Чтение RDS
 Reading the frame	Чтение кадра
 Reboot into DFU	Перезапуск DFU
 Receiving	Приём
+Reset	Сброс
 Resets	Сбросы
 Reversed	Инверсия
 Room for photos	Место фото

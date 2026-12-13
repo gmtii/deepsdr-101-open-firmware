@@ -298,7 +298,8 @@ static const char *const k_extra_claves[] = {
     "rtc_ppm_x100",     /* SET_X_RTC_PPM     */
     "lpf_pa5",          /* SET_X_LPF_PA5     */
     "lpf_rango",        /* SET_X_LPF_RANGO   */
-    "rbw_fina"          /* SET_X_RBW_FINA    */
+    "rbw_fina"          , /* SET_X_RBW_FINA    */
+    "lpf_edges"         /* SET_X_LPF_EDGES */
 };
 _Static_assert(sizeof(k_extra_claves) / sizeof(k_extra_claves[0]) == (size_t)SET_X_N,
                "k_extra_claves[] y settings_extra_id_t se han desincronizado");

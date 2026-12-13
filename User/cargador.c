@@ -212,6 +212,18 @@ _Static_assert(CARGA_BORRA_HASTA == 0x08080000UL,
  * encontraria nadie. "UPD_ES" son seis, que con dos espacios hacen los
  * ocho que pide el directorio, igual que "UPDATE".
  *
+ * *** Y UPD_RU SE AÑADIO TARDE, QUE ES EL FALLO - 10/12/2026. ***
+ *
+ * La imagen rusa salio en la V6.96 y este cargador no conocia su nombre,
+ * asi que el fichero estaba en el disco y la radio no lo veia. Lo encontro
+ * el colaborador que hizo la traduccion, probandola en su receptor.
+ *
+ * El apaño sin tocar el cargador es copiarla como UPDATE.BIN, que es el
+ * primero de la lista y siempre ha estado; con el nombre suyo hace falta
+ * este cargador o uno posterior. Grabar un cargador es la operacion que
+ * puede dejar la radio muda, asi que quien no quiera hacerla tiene esa
+ * salida y el manual la cuenta.
+ *
  * SI HAY MAS DE UNO EN EL DISCO gana el primero de esta lista, no el
  * primero del directorio: el orden del directorio depende de en que orden
  * los copiara Windows y eso no lo controla nadie. Asi la regla se puede
@@ -221,7 +233,8 @@ _Static_assert(CARGA_BORRA_HASTA == 0x08080000UL,
 static const char k_nombres[][K_NOMBRE_LARGO + 1U] = {
     "UPDATE  BIN",
     "UPD_ES  BIN",
-    "UPD_EN  BIN"
+    "UPD_EN  BIN",
+    "UPD_RU  BIN"
 };
 #define K_NOMBRES_N  (sizeof k_nombres / sizeof k_nombres[0])
 _Static_assert(sizeof k_nombres[0] == 12, "el nombre del directorio son 11 caracteres");

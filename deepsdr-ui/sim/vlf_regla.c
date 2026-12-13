@@ -62,7 +62,7 @@ static int debe_ser_directo(unsigned long dial, int wfm, unsigned long tasa)
 {
     if (wfm) { return 0; }
     if (tasa != 96000UL) { return 0; }
-    if (dial < 10000UL) { return 0; }
+    if (dial < 100UL) { return 0; }
     if (dial > 43000UL) { return 0; }
     return 1;
 }
@@ -202,7 +202,7 @@ int main(void)
 
     printf("\n  Los bordes, uno a uno:\n");
     {
-        static const unsigned long B[] = { 9999UL, 10000UL, 10001UL,
+        static const unsigned long B[] = { 99UL, 100UL, 101UL,
                                            29999UL, 30000UL, 30001UL,
                                            42999UL, 43000UL, 43001UL };
         unsigned i;

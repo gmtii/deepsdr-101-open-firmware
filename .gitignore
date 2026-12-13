@@ -150,3 +150,16 @@ deepsdr-ui/sim/.x
 # el nombre. Son medidas de UNA sesion en UNA radio: el guion si es del
 # proyecto y se publica, los numeros que saca no.
 tools/vuelta_*.csv
+
+# LO QUE SE CUELA EN 450/ Y NO ES NUESTRO - 13/12/2026.
+#
+# En la carpeta 450/ solo van las tres imagenes que graba la radio:
+# UPD_ES.BIN, UPD_EN.BIN y UPD_RU.BIN. Lo demas que aparezca ahi es
+# material ajeno o copias viejas, y un "git add -A" se lo lleva sin
+# preguntar. El buscador de claves RC4 y su documento son de un tercero,
+# no son de este proyecto y no se publican desde aqui. update.BIN es
+# una copia vieja de la imagen espanola con otro nombre.
+450/32-bit-arm/
+450/64-bit-arm/
+450/rc4keyfinder.pdf
+450/update.BIN

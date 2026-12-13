@@ -1023,7 +1023,7 @@ static uint8_t ms5351_set_lo_freq_lowband(uint32_t freq_hz)
     if (ok) {
         s_last_div = 0U; /* invalidate the high-band path's state - see
                            * ms5351_set_lo_freq()'s comment on why. */
-        rf_lpf_select(freq_hz);
+        /* R8: LPF selection follows the dial in apply_lo_tune(). */
     }
 
     return ok;
@@ -1281,10 +1281,7 @@ uint8_t ms5351_set_lo_freq(uint32_t freq_hz)
         }
     }
 
-    if (ok) {
-        /* Keep the front-end low-pass bank tracking the LO. */
-        rf_lpf_select(freq_hz);
-    }
+    /* R8: LPF selection follows the dial in apply_lo_tune(). */
 
     return ok;
     }

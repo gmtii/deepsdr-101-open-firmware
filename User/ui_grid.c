@@ -250,6 +250,17 @@ static void draw_all(gfx2_surf_t *s, void *ctx)
 
     /* Con una sola pagina no hay pie: dos botones apagados que no llevan a
      * ninguna parte ocupan sitio y piden que los mires para descartarlos. */
+    if (st->lpf) {
+        uint32_t edges = st->lpf;
+        gfx2_fill(s, UIG_LPF_X, UIG_LPF_Y, 180 * UIG_LPF_SCALE + 1, 4, gfx2_rgb(PAL_LINE));
+        gfx2_text(s, UIG_LPF_X, UIG_LPF_Y + 18, "0", &font_ui_14, gfx2_rgb(PAL_INK));
+        gfx2_text_in(s, 650, UIG_LPF_Y + 18, 110, "180 MHz", &font_ui_14, gfx2_rgb(PAL_INK), GFX2_ALIGN_R);
+        for (i = 0U; i < 3U; i++, edges >>= 8) {
+            int16_t x = UIG_LPF_X + (uint8_t)edges * UIG_LPF_SCALE;
+            gfx2_fill(s, x - 1, UIG_LPF_Y - 15, 3, 34,
+                      gfx2_rgb(i == st->cursor ? PAL_ACCENT : PAL_INK));
+        }
+    }
     if (st->paginas > 1U) {
         for (i = 0U; i < NAV_N; i++) {
             boton_nav(s, st, i, st->nav[i], st->nav_on[i]);

@@ -69,19 +69,45 @@
  * LO QUE ESTE FICHERO NO SABE
  * ----------------------------------------------------------------------
  *
- * Nada de aqui se ha medido con una antena puesta. Esto es la REGLA -que
- * se puede comprobar entera en el simulador, y se comprueba: ver
- * deepsdr-ui/sim/vlf_regla.c y sim/vlf_vista.c-, no una medida de
- * sensibilidad. Si el camino analogico de esta placa deja o no pasar 20
- * kHz con los interruptores quietos es una pregunta de banco de pruebas
- * con antena, y no la contesta ningun barrido de numeros.
+ * Nada de aqui se ha medido con una antena puesta EN ESTA CASA. Esto es
+ * la REGLA -que se puede comprobar entera en el simulador, y se
+ * comprueba: ver deepsdr-ui/sim/vlf_regla.c y sim/vlf_vista.c-, no una
+ * medida de sensibilidad. Si el camino analogico de esta placa deja o no
+ * pasar 20 kHz con los interruptores quietos es una pregunta de banco de
+ * pruebas con antena, y no la contesta ningun barrido de numeros.
+ *
+ * Lo unico medido con antena, y por otro, es el suelo: ver VLF_MIN_HZ.
  */
 
-/* El dial no baja de aqui en muestreo directo. Por debajo no hay nada que
- * el convertidor entregue con nivel: el filtro de entrada del codec y el
- * acoplo de la antena cortan mucho antes, y ademas el margen de 0 a 10 kHz
- * es donde vive la continua del propio convertidor. */
-#define VLF_MIN_HZ   10000UL
+/*
+ * EL SUELO DEL DIAL EN MUESTREO DIRECTO.
+ *
+ * Aqui ponia 10.000, y el motivo escrito era que por debajo no llega nada
+ * con nivel: que el filtro de entrada del codec y el acoplo de la antena
+ * cortan mucho antes, y que de 0 a 10 kHz vive la continua del propio
+ * convertidor.
+ *
+ * *** ESO ERA UN RAZONAMIENTO, NO UNA MEDIDA, Y LA MEDIDA DIJO OTRA COSA
+ * - 13/12/2026. ***
+ *
+ * El colaborador que bajo el suelo a 100 Hz lo ha comprobado en su
+ * receptor de dos formas distintas: oyendo sfericos -los chasquidos de
+ * los rayos, que es señal natural de verdad- con una antena de VLF
+ * exterior, y metiendole tonos por la entrada desde la tarjeta de sonido
+ * de un PC. Con ese segundo metodo la caida de sensibilidad no empieza en
+ * los 10 kHz que aqui se daban por supuestos: empieza alrededor de los
+ * VEINTE HERCIOS.
+ *
+ * Asi que el suelo son 100 Hz y el tramo de 100 Hz a 10 kHz no es
+ * teorico: hay recepcion confirmada ahi abajo.
+ *
+ * LO QUE SIGUE SIN SABERSE es como se porta CADA placa. Es una medida en
+ * UN receptor, y el camino analogico de entrada y las tolerancias de los
+ * componentes cambian de unidad a unidad; el que lo midio lo dice
+ * tambien. En esta casa no esta medido. Que entre con nivel en la tuya se
+ * averigua como lo averiguo el: con antena y con un generador.
+ */
+#define VLF_MIN_HZ   100UL
 
 /* Y no sube de aqui: la zona plana del diezmador del codec. Ver arriba. */
 #define VLF_MAX_HZ   43000UL

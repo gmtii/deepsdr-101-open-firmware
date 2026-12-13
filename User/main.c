@@ -1105,7 +1105,7 @@ static void idioma_cambiar(void);
  * uno por pantalla y no uno por forma de dibujarla.
  */
 typedef enum { GRID_NADA = 0, GRID_AJUSTES, GRID_BANDAS, GRID_MODO, GRID_PASOS, GRID_INFO,
-               GRID_SSTV, GRID_HFDL, GRID_HUSO } grid_pant_t;
+               GRID_SSTV, GRID_HFDL, GRID_HUSO, GRID_LPF } grid_pant_t;
 static void grid_show(grid_pant_t p);
 static void menu_mem_show(void);
 /* Teclado numerico (etapa 19). El tipo y el estado suben aqui porque
@@ -1883,11 +1883,23 @@ static uint8_t zoom_cabe(void)
      * de la ventana en vez de sacarla.
      *
      * La vista recortada de vlf.h ya sabe hacer zoom como RECORTE y esta
-     * medida para ello; lo que falta es alimentarla desde aqui. Mientras
-     * tanto, 1x, que es donde se ve la banda entera y es para lo que sirve
-     * esto hoy.
+     * medida para ello.
+     *
+     * *** Y DESDE EL 13/12/2026 YA ESTA ALIMENTADA - pedido por el
+     * colaborador, que lo tenia hecho en el suyo. ***
+     *
+     * En directo el zoom NO diezma: la transformada sigue siendo la misma
+     * de 1x, sobre la ventana de 512 muestras reales, y lo unico que
+     * cambia es CUANTOS bins de esa transformada se pintan y desde cual.
+     * Recortar no remezcla, asi que no mete la copia espejo dentro de la
+     * ventana, que era el motivo de dejarlo en 1x.
+     *
+     * Quien lo decide es spec_vista_primero()/cuantos(), que ahi arriba
+     * llaman a vlf_vista_*() de User/vlf.h; y el reparto del bloque -el
+     * `if` de abajo del todo- toma el camino de 1x tambien en directo,
+     * porque el diezmador no tiene que correr.
      */
-    return (uint8_t)((tasa_cruda_hz() != 192000UL) && !s_vlf);
+    return (uint8_t)(tasa_cruda_hz() != 192000UL);
 }
 
 static uint32_t carga_tope_ciclos(void)
@@ -2271,6 +2283,17 @@ static uint32_t s_ft8_total_ant;
 static mapa_caja_t s_mapa_caja;
 static uint8_t     s_mapa_puesta;   /* 0 = aun no se ha colocado */
 
+#ifdef SIN_LLUVIA
+static void r8_ru_splash(gfx2_surf_t *s, void *ctx)
+{
+    (void)ctx;
+    gfx2_fill(s, 0, 0, GFX2_W, GFX2_H, gfx2_rgb(PAL_SP_BG));
+    gfx2_text_in(s, 0, GFX2_H / 2 - 25, GFX2_W, "DeepSDR reload", &font_ui_18b,
+                 gfx2_rgb(PAL_SP_TITLE), GFX2_ALIGN_C);
+    gfx2_text_in(s, 0, GFX2_H / 2 + 5, GFX2_W, CONFIG_FW_VERSION,
+                 &font_ui_14b, gfx2_rgb(PAL_SP_HEAD), GFX2_ALIGN_C);
+}
+#endif
 int main(void)
 {
     /*
@@ -3088,6 +3111,9 @@ int main(void)
      */
 #ifndef SIN_LLUVIA
     splash_screen_draw(); /* personalizable splash screen, see splash_screen.c */
+#else
+    gfx2_render_screen(r8_ru_splash, 0);
+    { uint32_t t0 = g_msticks; while ((uint32_t)(g_msticks - t0) < 400U) { } }
 #endif
 
     /*
@@ -5631,7 +5657,7 @@ static const band_preset_t k_band_presets[] = {
      * 17,2 kHz, pero esa solo transmite dias sueltos del ano. En AM y con
      * paso de 100 Hz, que a esas frecuencias un kilohercio es media banda.
      */
-    { T("VLF", "VLF"),   "10-43 kHz",          10000UL, 43000UL, 23400UL,     DEMOD_MODE_AM,  BAND_STEP_100HZ, BAND_FAM_UTIL },
+    { T("VLF", "VLF"),   "0,1-43 kHz",          VLF_MIN_HZ, VLF_MAX_HZ, 23400UL,     DEMOD_MODE_AM,  BAND_STEP_100HZ, BAND_FAM_UTIL },
     { T("OL", "LW"),     "148-284 kHz",        148000UL, 284000UL, 198000UL,    DEMOD_MODE_AM,  BAND_STEP_1K,   BAND_FAM_BCST },
     { T("OM", "MW"),     "526-1.606 kHz",      526000UL, 1606000UL, 1000000UL,   DEMOD_MODE_AM,  BAND_STEP_1K,   BAND_FAM_BCST },
     { T("120 m", "120 m"),  "2.300-2.495 kHz",    2300000UL, 2495000UL, 2400000UL,   DEMOD_MODE_AM,  BAND_STEP_5K,   BAND_FAM_BCST },
@@ -9525,8 +9551,47 @@ static void badges_draw(void)
  * either, so this doesn't newly introduce that gap, just makes it
  * easier to close later in one place instead of three.
  */
+/*
+ * LA VENTANA QUE SE PINTA EN MUESTREO DIRECTO.
+ *
+ * En directo la transformada entera cubre de 0 a Fs/2 en su mitad de
+ * arriba -la de abajo es la copia espejo de una señal real- y lo que se
+ * pinta es esa mitad util, o un recorte de ella si hay zoom.
+ *
+ * Las tres cuentas viven en User/vlf.h y estan medidas en banco
+ * (deepsdr-ui/sim/vlf_vista.c): aqui solo se les pasa el factor. Con el
+ * zoom en 1x devuelven n/2 y n/2, que es exactamente lo que habia escrito
+ * a mano antes, asi que el camino de siempre no cambia ni un pixel.
+ */
+static uint32_t spec_vlf_zoom(void)
+{
+    return 1UL << (uint8_t)s_spec_zoom;
+}
+static uint32_t spec_vista_primero(void)
+{
+    return s_vlf ? vlf_vista_primero(s_fft_bins, spec_vlf_zoom(), s_tune_hz)
+                 : 0U;
+}
+static uint32_t spec_vista_cuantos(void)
+{
+    return s_vlf ? vlf_vista_cuantos(s_fft_bins, spec_vlf_zoom())
+                 : s_fft_bins;
+}
+/*
+ * El centro de la ventana, que con zoom YA NO es Fs/4: la ventana sigue
+ * al dial y se pega a los bordes. Se saca del primer bin de verdad y no
+ * de una formula paralela, para que la regla y los bins no discrepen.
+ */
+static uint32_t spec_vlf_center(void)
+{
+    return vlf_vista_centro_hz(s_fft_bins, spec_vlf_zoom(), s_tune_hz);
+}
+
 static uint32_t spec_zoom_full_span_hz(void)
 {
+    /* En directo el tramo es el de la ventana recortada: con 1x son los
+     * Fs/2 de siempre, y con zoom esa mitad partida por el factor. */
+    if (s_vlf) { return vlf_vista_span_hz(s_fft_bins, spec_vlf_zoom()); }
     /*
      * *** Y AHORA SI CUENTA LA FM ANCHA - revision a fondo del 08/10/2026,
      * que es el "cerrarlo luego en un solo sitio" que pide la NOTA de aqui
@@ -9683,7 +9748,7 @@ static void chrome_sync(spec_chrome_t *c)
      * analizador fuera, el unico eje que existe es el de radiofrecuencia.
      * Ver spec_chrome_t::eje_en_hz, que se queda por si vuelve a hacer
      * falta un eje de audio. */
-    c->eje_en_hz = 0U;
+    c->eje_en_hz = s_vlf;
     /* LA RAYA DE ENTRE EL ESPECTRO Y LA CASCADA, verde dentro de banda y
      * gris fuera. Sale del mismo sitio que la pastilla de la cabecera -
      * banda_actual()- para que las dos no puedan contradecirse. Ver
@@ -9707,7 +9772,10 @@ static void chrome_sync(spec_chrome_t *c)
      * desplazamiento vuelve a ser Fs/4, que es la comprobacion de que no se
      * ha movido nada para el modo normal.
      */
-    if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
+    if (s_vlf) {
+        panel_center_hz = spec_vlf_center();
+        c->demod_px = (int16_t)(((int32_t)s_tune_hz - (int32_t)panel_center_hz) * SPC_TRACE_W / (int32_t)full_span_hz);
+    } else if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
         panel_center_hz = lo_panel_hz();
         c->demod_px = (int16_t)((panel_mix_hz() * (float)SPC_TRACE_W)
                                 / (float)full_span_hz);
@@ -13826,7 +13894,7 @@ static const ajuste_t k_ajustes[] = {
      *
      * Cuando se sepa cual es, esta fila sobra y se quita.
      */
-    { T("Filtro RF", "RF filter"), AJ_PAG_ESPECTRO, AJ_LPF },
+    { T("LPF", "LPF"), AJ_PAG_ESPECTRO, AJ_LPF },
 
     /*
      * ORDEN DE LAS FILAS DE EQUIPO - 30/09/2026, pedido por el usuario.
@@ -14150,7 +14218,7 @@ static const char *ajuste_valor(uint8_t id, char *buf)
          * CONFIG.CSV.
          */
         static const char *const k_lpf[5] = {
-            "Auto", "1: 0-36", "2: 37-60", "3: 61-120", "4: 121-180"
+            "Auto", "LPF 1", "LPF 2", "LPF 3", "LPF 4"
         };
 
         return k_lpf[rf_lpf_rango()];
@@ -16411,6 +16479,7 @@ static void extras_leer(settings_extra_t *e)
     e->v[SET_X_NCO]        = (int32_t)s_nco_on;
     e->v[SET_X_LPF_PA5]    = (int32_t)rf_lpf_pa5();
     e->v[SET_X_LPF_RANGO]  = (int32_t)rf_lpf_rango();
+    e->v[SET_X_LPF_EDGES]  = (int32_t)rf_lpf_config();
     e->v[SET_X_RBW_FINA]   = (int32_t)s_rbw_fina;
     e->v[SET_X_JMP]        = (int32_t)s_jmp_on;
     e->v[SET_X_PUENTE]     = (int32_t)spectrum_get_bridge();
@@ -16731,6 +16800,7 @@ static void extras_aplicar(const settings_extra_t *e)
          */
         rf_lpf_pa5_fuerza((uint8_t)ex_rec(e->v[SET_X_LPF_PA5], 0, 1));
     }
+    if (EX_HAY(SET_X_LPF_EDGES)) { rf_lpf_config_set((uint32_t)e->v[SET_X_LPF_EDGES]); }
     if (EX_HAY(SET_X_LPF_RANGO)) {
         /* Igual que PA5: sin fila en los ajustes, se pone en el
          * CONFIG.CSV. Ver SET_X_LPF_RANGO en settings.h. */
@@ -18037,6 +18107,7 @@ static void cfg_apply(uint8_t cel)
         debug_print("\n");
         return;
     }
+    if (k_ajustes[k].id == AJ_LPF) { grid_show(GRID_LPF); return; }
     ajuste_accion(k_ajustes[k].id);
     /* Los que cambian en el sitio se quedan aqui y refrescan; los que abren
      * el detalle o una pantalla completa ya han cambiado de sitio. */
@@ -21318,7 +21389,7 @@ static const char *info_valor(uint8_t id, char *buf, char *pie)
             j = pega_num(buf, j, (uint8_t)sizeof buf, (uint32_t)s_vlf_sonda + 1U);
             j = pega_txt(buf, j, (uint8_t)sizeof buf, "/8 \xc2\xb7 ");
             j = pega_txt(buf, j, (uint8_t)sizeof buf,
-                         vlf_sonda_canal(s_vlf_sonda) ? "R" : "L");
+                         vlf_sonda_canal(s_vlf_sonda) == 2U ? "R" : "L");
             j = pega_num(buf, j, (uint8_t)sizeof buf,
                          (uint32_t)vlf_sonda_patillas(s_vlf_sonda));
             (void)j;
@@ -23253,7 +23324,30 @@ static void grid_fill(void)
     uint8_t  grupo = 0, n = 0, i;
     uint16_t primero = 0;
     int16_t  bi_actual;
-
+    s_grid.lpf = 0U;
+    if (s_grid_pant == GRID_LPF) {
+        static const char *const labels[] = { "1 > 2", "2 > 3", "3 > 4" };
+        s_grid.lpf = rf_lpf_config();
+        s_grid.titulo = "LPF (0-180 MHz)";
+        s_grid.cursor = s_grid_cursor;
+        s_grid.pagina = 0U; s_grid.paginas = 1U; s_grid.n = 5U;
+        s_grid.pressed = -1; s_grid.marcada = 0xFFU;
+        s_grid.nav[0] = s_grid.nav[1] = "";
+        s_grid.nav_on[0] = s_grid.nav_on[1] = 0U;
+        for (i = 0U; i < 3U; i++) {
+            aj_u2s(s_aj_val[i], RF_LPF_EDGE(s_grid.lpf, i));
+            s_grid.cel[i] = (ui_grid_cell_t){ labels[i], s_aj_val[i], 0 };
+        }
+        static const char *const active[] = { "LPF ?", "LPF 1", "LPF 2", "LPF 3", "LPF 4" };
+        s_grid.cel[3] = (ui_grid_cell_t){ "LPF", ajuste_valor(AJ_LPF, s_aj_val[3]), active[rf_lpf_active()] };
+        /* El ruso NO se escribe aqui a mano: la imagen rusa sale de
+         * traducir el arbol -tools/ru_traduce.py-, que es quien cambia
+         * este tr() por su cadena. Un #if sobre IDIOMA_RU_GLIFOS pondria
+         * la palabra rusa en CUALQUIER imagen compilada con los glifos,
+         * y los glifos no son el idioma. */
+        s_grid.cel[4] = (ui_grid_cell_t){ tr("Restablecer", "Reset"), "37 / 61 / 121", 0 };
+        return;
+    }
     if (!grid_page_info(s_grid_page, &primero, &n, &grupo)) {
         s_grid_page = 0U;
         if (!grid_page_info(0U, &primero, &n, &grupo)) { n = 0U; }
@@ -24702,6 +24796,11 @@ static void mem_scan_poll(void)
 
 static void grid_apply(uint8_t cel)
 {
+    if (s_grid_pant == GRID_LPF) {
+        s_grid_cursor = (s_grid_cursor == 2) ? 0 : s_grid_cursor + 1;
+        grid_fill(); ui_grid_draw(&s_grid);
+        return;
+    }
     uint16_t primero = 0;
     uint8_t  n = 0;
 
@@ -24709,6 +24808,7 @@ static void grid_apply(uint8_t cel)
 
     switch (s_grid_pant) {
     case GRID_AJUSTES:
+        if (k_ajustes[primero + cel].id == AJ_LPF) { grid_show(GRID_LPF); return; }
         ajuste_accion(k_ajustes[primero + cel].id);
         /* Los ajustes que cambian en el sitio se quedan en la rejilla y
          * refrescan su celda; los que abren el detalle ya han cambiado de
@@ -25314,6 +25414,13 @@ static void grid_show(grid_pant_t p)
 __attribute__((noinline))
 static void grid_cursor_move(int32_t d)
 {
+    if (s_grid_pant == GRID_LPF) {
+        int32_t v = (int32_t)RF_LPF_EDGE(rf_lpf_config(), s_grid_cursor) + d;
+        rf_lpf_edit((uint8_t)s_grid_cursor, v);
+        if (s_settings_ready_for_autosave) { settings_mark_dirty(); }
+        grid_fill(); ui_grid_draw(&s_grid);
+        return;
+    }
     uint8_t n = 0;
 
     while (d > 0) {
@@ -25343,6 +25450,32 @@ static void grid_cursor_move(int32_t d)
 /* Reparto de un toque dentro de una pantalla de rejilla. */
 static void grid_touch(uint16_t x, uint16_t y, uint8_t pressed)
 {
+    if (s_grid_pant == GRID_LPF) {
+        static uint16_t last_x;
+        if (pressed) {
+            if (s_grid_press < 0) {
+                if (y >= UIG_LPF_Y - 40 && y < UIG_LPF_Y + 40) {
+                    s_grid_press = (int8_t)ui_grid_lpf_pick(rf_lpf_config(), x);
+                } else {
+                    int8_t k = ui_grid_hit(x, y);
+                    if (k >= 0 && k < 5) { s_grid_press = k + 4; }
+                }
+            }
+            last_x = x;
+        } else if (s_grid_press >= 0) {
+            int8_t k = s_grid_press;
+            s_grid_press = -1;
+            if (k == 8) { rf_lpf_config_set(RF_LPF_DEFAULT); }
+            else if (k == 7) { ajuste_accion(AJ_LPF); }
+            else {
+                s_grid_cursor = k & 3;
+                if (k < 3) { rf_lpf_edit((uint8_t)s_grid_cursor, ui_grid_lpf_mhz(last_x)); }
+            }
+            if (s_settings_ready_for_autosave) { settings_mark_dirty(); }
+            grid_fill(); ui_grid_draw(&s_grid);
+        }
+        return;
+    }
     if (pressed) {
         if (s_grid_press < 0) {
             s_grid_press = ui_grid_hit(x, y);
@@ -27944,7 +28077,6 @@ static void apply_lo_tune(uint32_t freq_hz)
         if (want_gd32 == 2U) {
             lo_gen_gd32_directo(vlf_sonda_patillas(s_vlf_sonda));
             sdr_rx_par_real(vlf_sonda_canal(s_vlf_sonda));
-            (void)rf_lpf_select(0UL);
             s_lo_pedido_hz = 0UL;
         } else {
             sdr_rx_par_real(0U);
@@ -28048,9 +28180,6 @@ static void apply_lo_tune(uint32_t freq_hz)
              * queda el bueno. Irse y volver no arreglaba nada por magia:
              * arreglaba el filtro.
              */
-            if (ok) {
-                (void)rf_lpf_select(actual_lo_hz);
-            }
         } else {
             ok = ms5351_set_lo_freq(actual_lo_hz);
             if (!ok) {
@@ -28332,6 +28461,7 @@ static void apply_lo_tune(uint32_t freq_hz)
      * que son unos 1.400 bytes de estado contra los 904 que quedan. La
      * rama ajena tampoco lo hace: su VLF es para VER.
      */
+    (void)rf_lpf_select(vlf_ahora ? 0UL : freq_hz);
     if (ok) {
         demod_am_set_mix_hz(is_wfm ? 0.0f
                                    : (float)((int64_t)freq_hz
@@ -38169,7 +38299,7 @@ static void tune_encoder_poll(void)
         /* Ver el comentario del volumen unas lineas mas arriba: con el
          * mando enganchado al volumen los detentes NO son de la rejilla,
          * pero la pulsacion si. */
-        uint8_t vol = (uint8_t)(s_encoder_target == ENCODER_TARGET_VOLUME);
+        uint8_t vol = (uint8_t)(s_encoder_target == ENCODER_TARGET_VOLUME && s_grid_pant != GRID_LPF);
 
         if (detents != 0 && !vol) {
             grid_cursor_move(detents);
@@ -39367,7 +39497,8 @@ static void spec_tap_tune_to_x(uint16_t x)
     int64_t off_hz, f;
     int64_t step_hz = (int64_t)k_tune_steps[s_tune_step_idx];
 
-    if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
+    if (s_vlf) { panel_center_hz = spec_vlf_center(); }
+    else if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
         panel_center_hz = lo_panel_hz();
     }
 
@@ -39377,7 +39508,8 @@ static void spec_tap_tune_to_x(uint16_t x)
     if (px > (int32_t)SPC_TRACE_W - 1) { px = (int32_t)SPC_TRACE_W - 1; }
 
     /* Px -> bin, con el mismo reparto que usa spectrum_draw() para dibujar. */
-    bin = ((float)px * (float)s_fft_bins) / (float)SPC_TRACE_W;
+    uint32_t view_n = spec_vista_cuantos();
+    bin = ((float)px * (float)view_n) / (float)SPC_TRACE_W;
 
     if (s_db_frame_listo) {
         snap_modo_t sm = SNAP_PICO;
@@ -39388,7 +39520,7 @@ static void spec_tap_tune_to_x(uint16_t x)
             else if (modo == DEMOD_MODE_LSB) { sm = SNAP_LSB; }
         }
         /* Sobre la TRAZA, que es lo que hay dibujado debajo del dedo. */
-        bin_snap = spec_snap_bin(s_db_traza, (uint16_t)s_fft_bins, bin, sm,
+        bin_snap = spec_snap_bin(s_db_traza + spec_vista_primero(), (uint16_t)view_n, bin, sm,
                                  &enganchado);
     } else {
         bin_snap = bin;
@@ -39400,8 +39532,8 @@ static void spec_tap_tune_to_x(uint16_t x)
      * enteros -el bin, los bins y el ancho en hercios-, asi que el doble
      * no aportaba exactitud, solo traia la aritmetica por software de
      * libgcc. 11/11/2026. */
-    off_hz = ((int64_t)(int32_t)bin_snap - (int64_t)(s_fft_bins / 2U))
-             * (int64_t)full_span_hz / (int64_t)s_fft_bins;
+    off_hz = ((int64_t)(int32_t)bin_snap - (int64_t)(view_n / 2U))
+             * (int64_t)full_span_hz / (int64_t)view_n;
     f = (int64_t)panel_center_hz + off_hz;
 
     if (enganchado && cw_get_mode()) {
@@ -39473,8 +39605,8 @@ static void spec_drag_tune_apply(uint16_t x, uint16_t prev_x, float *hz_accum)
      * ser el espectro.
      */
     {
-        uint8_t aparcado = (uint8_t)(s_nco_on
-                                     && demod_am_get_mode() != DEMOD_MODE_WFM);
+        uint8_t aparcado = (uint8_t)(s_vlf || (s_nco_on
+                                     && demod_am_get_mode() != DEMOD_MODE_WFM));
 
         *hz_accum += nco_arrastre_hz(dx_px, hz_per_px, aparcado);
     }
@@ -41853,19 +41985,6 @@ __attribute__((noinline))
  * todos los bins-, asi que quien las llama no tiene que preguntar nada. La
  * aritmetica entera vive en vlf.h y la mide sim/vlf_vista.c.
  */
-static uint32_t spec_vista_primero(void)
-{
-    return s_vlf ? vlf_vista_primero(s_fft_bins, 1UL << (uint8_t)s_spec_zoom,
-                                     s_tune_hz)
-                 : 0UL;
-}
-
-static uint32_t spec_vista_cuantos(void)
-{
-    return s_vlf ? vlf_vista_cuantos(s_fft_bins, 1UL << (uint8_t)s_spec_zoom)
-                 : s_fft_bins;
-}
-
 static uint8_t espectro_fino_vale(uint32_t nblk)
 {
     return (uint8_t)(s_rbw_fina
@@ -41961,6 +42080,12 @@ static void sdr_spectrum_waterfall_tick(void)
     uint16_t x, n;
     int16_t i_min, i_max, q_min, q_max;
     uint32_t bi;
+    static uint8_t previous_vlf;
+    if (previous_vlf != s_vlf) {
+        previous_vlf = s_vlf;
+        s_db_count = s_wf_mitad_n = s_zoom_acc_count = 0U;
+        s_db_traza_lista = s_db_frame_listo = s_wf_frames = 0U;
+    }
 
     /*
      * UNA VENTANA ES UN BLOQUE, Y LA FFT SE ADAPTA A EL - 24/10/2026.
@@ -42064,7 +42189,17 @@ static void sdr_spectrum_waterfall_tick(void)
     }
 
     /* --- accumulate this block's FFT --- */
-    if (s_spec_zoom == SPEC_ZOOM_1X) {
+    /*
+     * EN DIRECTO, EL CAMINO DE 1x AUNQUE HAYA ZOOM - 13/12/2026.
+     *
+     * El zoom de VLF es un RECORTE de la transformada, no un diezmado:
+     * la ventana de 512 muestras reales se transforma entera, igual que
+     * en 1x, y quien recorta es spec_vista_primero()/cuantos(). Si aqui
+     * se tomara la rama del diezmador, zoom_process_block() remezclaria
+     * al dial sobre señal REAL y la copia espejo se metaria dentro de la
+     * ventana, que es justo lo que se evita recortando. Ver zoom_cabe().
+     */
+    if (s_spec_zoom == SPEC_ZOOM_1X || s_vlf) {
         /* Unchanged existing behavior: average up to
          * SPECTRUM_MAX_FFT_PER_FRAME raw-rate FFTs per display frame
          * (block skipped once the quota's met, still drained). */
@@ -42602,7 +42737,9 @@ static void sdr_spectrum_waterfall_tick(void)
         int16_t band_lo_offset_px = 0;
         int16_t band_hi_offset_px = 0;
 
-        if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
+        if (s_vlf) {
+            center_mark_offset_px = (int16_t)(((int32_t)s_tune_hz - (int32_t)spec_vlf_center()) * SPC_TRACE_W / (int32_t)spec_zoom_full_span_hz());
+        } else if (s_spec_zoom == SPEC_ZOOM_1X && demod_am_get_mix_hz() != 0.0f) {
             /*
              * Pixeles por hercio por la distancia real. Hasta el 23/09/2026
              * esto era SPEC_TRACE_W/4 escrito a pelo, y era correcto porque

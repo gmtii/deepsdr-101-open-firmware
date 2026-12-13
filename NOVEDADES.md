@@ -18,6 +18,76 @@ ordered by date, does not spare the detail, and is not published.
 
 ---
 
+## V6.99 · 2026-12-10
+
+### Qué cambia
+
+- **El cargador ya reconoce `UPD_RU.BIN`.** No lo hacía, así que la imagen
+  rusa estaba en el disco y la radio no la veía. Cargador `v2.21`. Sin
+  grabar el cargador nuevo, la salida es copiarla como `UPDATE.BIN`.
+- **VLF baja hasta 100 Hz**, con el espejo del espectro y de la cascada
+  corregido cerca de cero, y la regla, la marca del paso y el toque
+  cuadrando ahí abajo. El espectro enseña sólo la mitad positiva de la
+  transformada, de 0 a 48 kHz.
+- **Página nueva: Ajustes → Espectro → LPF.** Los tres cortes del banco de
+  filtros de entrada, ajustables de 1 en 1 MHz con el dedo o con el mando,
+  con efecto inmediato y guardados en CONFIG.CSV. «Restablecer» los
+  devuelve a 37 / 61 / 121 MHz. El forzado a mano y PA5 siguen igual.
+- **Y el automático elige por la frecuencia que escuchas**, no por donde
+  esté el oscilador, que en 70 cm no es lo mismo.
+- Casi todo esto es trabajo del colaborador que hizo la traducción al
+  ruso, migrado a nuestra V6.97 y probado por él en su receptor.
+- **Las seis imágenes se compilan ahora con GCC 15.2.1**, no con 13.2.1. El
+  mismo código sale unos 3,3 kB más pequeño, así que la española del 450
+  pasa de 3,3 kB libres a 6,6.
+- **Y con ese sitio, la imagen rusa del 450 lleva ya el juego completo de
+  glifos cirílicos** —las cuatro tipografías con los suyos, sin escalar—,
+  que antes no cabía. Entra con 556 bytes de margen.
+- **El zoom funciona ya en VLF directo: x1, x2, x4 y x8.** Ahí abajo no
+  remezcla ni estrecha la ventana de verdad —sobre señal real eso metería
+  la banda espejada dentro—, sino que recorta la transformada alrededor
+  del dial. Las cuentas ya estaban escritas y medidas desde el 7 de
+  diciembre; lo que faltaba era conectarlas.
+- **ELF Monitor rehecho** desde el árbol nuevo del colaborador: apaga los
+  DMA, suelta el táctil y borra la marca antes de reiniciar, que es lo que
+  hacía que la radio no volviera al firmware al salir.
+
+### What's new
+
+- **The loader now recognises `UPD_RU.BIN`.** It did not, so the Russian
+  image sat on the disk and the radio never saw it. Loader `v2.21`.
+  Without flashing the new loader, the way round is to copy it as
+  `UPDATE.BIN`.
+- **VLF now goes down to 100 Hz**, with the spectrum and waterfall
+  mirroring near zero corrected, and the ruler, passband marker and touch
+  tuning adding up down there. The spectrum shows only the positive half
+  of the transform, 0 to 48 kHz.
+- **New page: Settings → Spectrum → LPF.** The input filter bank's three
+  thresholds, adjustable in 1 MHz steps by touch or knob, applied
+  immediately and saved in CONFIG.CSV. «Reset» puts them back to
+  37 / 61 / 121 MHz. The manual override and PA5 are unchanged.
+- **And automatic selection follows the frequency you are listening to**,
+  not where the oscillator sits, which on 70 cm is not the same thing.
+- Nearly all of this is the work of the contributor who did the Russian
+  translation, migrated onto our V6.97 and tested by him on his receiver.
+- **The six images now build with GCC 15.2.1**, not 13.2.1. The same code
+  comes out some 3.3 kB smaller, so the 450's Spanish image goes from
+  3.3 kB free to 6.6.
+- **And with that room, the 450's Russian image now carries the full set
+  of Cyrillic glyphs** —all four faces with their own, no scaling—, which
+  did not fit before. It fits with 556 bytes to spare.
+- **Zoom now works in direct VLF: x1, x2, x4 and x8.** Down there it
+  neither remixes nor narrows the window for real —on a real signal that
+  would bring the mirrored band inside— but clips the transform around the
+  dial. The arithmetic had been written and measured since 7 December;
+  what was missing was wiring it up.
+- **ELF Monitor rebuilt** from the contributor's new tree: it shuts the
+  DMAs down, releases the touch screen and clears the launch marker before
+  resetting, which is what kept the radio from returning to the firmware
+  on exit.
+
+---
+
 ## V6.98 · 2026-12-10
 
 ### Qué cambia

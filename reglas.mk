@@ -528,16 +528,26 @@ endef
 # En el 470 sobra sitio, asi que va el 3: las cuatro tipografias con sus
 # propios glifos cirilicos.
 #
-# En el 450 no cabe. Medido, con la lluvia del arranque ya fuera:
+# En el 450 TAMPOCO cabia, y ahora si. Las dos medidas, que es lo que
+# cuenta la historia entera:
 #
+#   Con GCC 13.2.1, que es con el que se hizo la imagen rusa el 10/12:
 #     perfil 3   se pasa por 1.196 bytes
 #     perfil 2   se pasa por    76 bytes
 #     perfil 1   ENTRA, y sobran 1.180
 #
-# Setenta y seis bytes de diferencia y no se han ido a buscar a otro
-# sitio: se han mirado los tres perfiles en pantalla -sim/ru_texto.c- y a
-# 14 px la diferencia entre el 1 y el 3 no se ve. Recortar algo que si se
-# ve para ganar un trazo que no se nota seria el cambio al reves.
+#   Con GCC 15.2.1, que es con el que se compila desde el 11/12:
+#     perfil 3   ENTRA, y sobran 556 bytes
+#
+# O sea que el perfil 1 no estaba ahi por gusto ni por tamaño de letra:
+# estaba por el compilador. El mismo codigo sale unos 3,3 kB mas pequeño,
+# y con eso el juego completo de glifos cirilicos entra en el chip de 512
+# kB. Lo levanto el colaborador que hizo la traduccion, que ya lo tenia
+# compilando asi.
+#
+# SI ALGUIEN COMPILA ESTO CON UN GCC MAS VIEJO se le va a pasar de flash,
+# y el aviso que vera es el del enlazador. No es un fallo del codigo: es
+# que los binarios publicados llevan su compilador escrito en el README.
 #
 RU_FONT_PROFILE ?= 3
 
@@ -549,7 +559,7 @@ ruso:
 ruso450:
 	@$(MAKE) ruso450_ RU_FONT_PROFILE=$(RU_FONT_PROFILE_450)
 
-RU_FONT_PROFILE_450 ?= 1
+RU_FONT_PROFILE_450 ?= 3
 
 .PHONY: ruso450_
 ruso450_:
@@ -713,6 +723,7 @@ comprueba-fw:
 	@python3 tools/iq_vuelta_check.py .
 	@python3 tools/chf_ancho_check.py .
 	@python3 tools/pais_off_check.py .
+	@python3 tools/vlf_zoom_check.py .
 	@python3 tools/escala_check.py
 	@python3 tools/sitios_check.py
 	@python3 tools/emisoras_check.py

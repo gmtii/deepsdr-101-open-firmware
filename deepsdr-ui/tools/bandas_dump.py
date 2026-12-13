@@ -6,6 +6,7 @@ simulador.
 Existe para que el render y la placa no puedan enseñar listas distintas:
 la tabla de verdad esta en el firmware y aqui solo se lee.
 """
+import os
 import re, sys, pathlib
 
 src = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
@@ -23,6 +24,33 @@ modo = {'DEMOD_MODE_AM': 'AM', 'DEMOD_MODE_SAM': 'SAM', 'DEMOD_MODE_USB': 'USB',
         'DEMOD_MODE_LSB': 'LSB', 'DEMOD_MODE_NFM': 'NFM', 'DEMOD_MODE_WFM': 'WFM'}
 
 filas = []
+
+# LOS NOMBRES QUE VALEN POR UN NUMERO - 10/12/2026.
+#
+# Un limite de la tabla puede venir como VLF_MIN_HZ en vez de 100: es
+# donde ese numero vive, en User/vlf.h, y repetirlo aqui seria tenerlo en
+# dos sitios. Se leen de la cabecera los #define que acaban en _HZ.
+_CONST = {}
+for _cab in ('vlf.h', 'armonico.h'):
+    try:
+        _t = open(os.path.join(os.path.dirname(sys.argv[1]), _cab),
+                  encoding='utf-8').read()
+    except OSError:
+        continue
+    for _m in re.finditer(r'#define\s+(\w+_HZ)\s+(\d+)UL', _t):
+        _CONST[_m.group(1)] = int(_m.group(2))
+
+
+def numero(v):
+    if v.endswith('UL'):
+        v = v[:-2]
+    if v.isdigit():
+        return int(v)
+    if v in _CONST:
+        return _CONST[v]
+    sys.exit('no se cuanto vale %s: no esta en vlf.h ni en armonico.h' % v)
+
+
 for ln in m.group(1).split('\n'):
     ln = re.sub(r'/\*.*?\*/', '', ln).strip()
     if not ln.startswith('{'):
@@ -36,8 +64,14 @@ for ln in m.group(1).split('\n'):
     # comparaba con nada. Al tocar el fichero por la traduccion salto.
     #
     # Y el nombre es un T("es","en") desde el 29/09/2026.
+    #
+    # Y DESDE EL 10/12/2026 UN LIMITE PUEDE SER UN NOMBRE, no solo un
+    # numero: la fila de VLF usa VLF_MIN_HZ y VLF_MAX_HZ, que es donde esos
+    # dos numeros viven de verdad -User/vlf.h-. Escribirlos otra vez aqui
+    # seria tener el mismo limite en dos sitios, que es como se acaban
+    # contradiciendo. Asi que se resuelven leyendo la cabecera.
     f = re.match(r'\{\s*(?:T\s*\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)|"([^"]*)")'
-                 r'\s*,\s*"([^"]*)"\s*,\s*(\d+)UL\s*,\s*(\d+)UL\s*,\s*(\d+)UL\s*,'
+                 r'\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*,'
                  r'\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\}', ln)
     if not f:
         sys.exit('fila que no entiendo: ' + ln)
@@ -48,7 +82,7 @@ for ln in m.group(1).split('\n'):
     # guardaba uno solo y el banco de anchuras medía, por tanto, medio
     # problema. Ahora van los dos y el banco los mide los dos.
     filas.append((nombre, n_en if n_en is not None else nombre, rango,
-                  int(f.group(7)), modo[f.group(8)], fam[f.group(10)]))
+                  numero(f.group(7)), modo[f.group(8)], fam[f.group(10)]))
 
 # LAS FAMILIAS, EN LOS DOS IDIOMAS - 30/09/2026.
 #
