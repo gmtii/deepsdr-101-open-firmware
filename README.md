@@ -13,16 +13,16 @@ repositorio se tomó midiendo y no a ojo.
 > grabar este firmware y volver al firmware original en cualquier momento.
 > No secuestramos ni bloqueamos ningún dispositivo.**
 
-`V6.99` · cargador `v2.21` · **tres idiomas, dos chips**:
+`V7.00` · cargador `v2.21` · **tres idiomas, dos chips**:
 **seis imágenes: un chip por carpeta, un idioma por fichero.** Copia la
 de tu chip y tu idioma al pincho **sin renombrarla** y reinicia:
 
-`450/UPD_ES.BIN` 485,080 B CRC `2D9DE639` ·
-`450/UPD_EN.BIN` 484,380 B CRC `EA7802F1` ·
-`450/UPD_RU.BIN` 491,260 B CRC `F676242C` (GD32F450VET6, 512 kB) ·
-`470/UPD_ES.BIN` 485,104 B CRC `7B272271` ·
-`470/UPD_EN.BIN` 484,404 B CRC `10A3C475` ·
-`470/UPD_RU.BIN` 491,292 B CRC `89450C58` (GD32F470VGT6, 1024 kB) ·
+`450/UPD_ES.BIN` 485,248 B CRC `69B4126F` ·
+`450/UPD_EN.BIN` 484,540 B CRC `D87C7651` ·
+`450/UPD_RU.BIN` 490,276 B CRC `B94E4CC9` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 485,264 B CRC `7EED0741` ·
+`470/UPD_EN.BIN` 484,572 B CRC `24E45552` ·
+`470/UPD_RU.BIN` 491,460 B CRC `66D5D910` (GD32F470VGT6, 1024 kB) ·
 **325 comprobaciones en verde, 0 fallos** (`make comprueba`)
 
 🇬🇧 [English below](#deepsdr-101--open-firmware) · 📘
@@ -472,13 +472,13 @@ comprobar.
 ## Estado
 
 ```
-  VERSION V6.99          CARGADOR v2.21
+  VERSION V7.00          CARGADOR v2.21
   update.bin  +  update_470.bin      <- 450VET6 (512 kB)  /  470VGT6 (1024 kB)
   customboot.bin  +  customboot_470.bin                   BD.BIN
   ZONA ALTA  671.744 de  847.872   libre 176.128  (294.909 aviones,
                                      216.313 emisoras, 5.592 la fuente, 29.424 BAND)
-  FLASH   485.080 de 491.520   libre  6.440   <- UNA region, sin desvan
-  FLASH 470  485.104 de 1.015.808 libre 530.704 <- el mismo codigo, otro .ld
+  FLASH   485.248 de 491.520   libre  6.272   <- UNA region, sin desvan
+  FLASH 470  485.264 de 1.015.808 libre 530.544 <- el mismo codigo, otro .ld
   CARGADOR 31.132 de  32.768   libre     1.636   <- DOS sectores, no tres
   RAM     195.972 de 196.608   libre   636   <- .bss + .data + .noinit
   RAM 470    195.972 de 458.752  libre 262.780  <- 448 kB contiguos
@@ -558,17 +558,17 @@ in this repository was made by measuring rather than by eye.
 > It is also entirely reversible: anyone can flash this firmware and go back
 > to the original one at any time. We do not hold or lock any device.**
 
-`V6.99` · bootloader `v2.21` · **three languages, two chips**:
+`V7.00` · bootloader `v2.21` · **three languages, two chips**:
 **six images: one folder per chip, one file per language.** Copy the one
 for your chip and your language to the stick **without renaming it** and
 reboot:
 
-`450/UPD_ES.BIN` 485,080 B CRC `2D9DE639` ·
-`450/UPD_EN.BIN` 484,380 B CRC `EA7802F1` ·
-`450/UPD_RU.BIN` 491,260 B CRC `F676242C` (GD32F450VET6, 512 kB) ·
-`470/UPD_ES.BIN` 485,104 B CRC `7B272271` ·
-`470/UPD_EN.BIN` 484,404 B CRC `10A3C475` ·
-`470/UPD_RU.BIN` 491,292 B CRC `89450C58` (GD32F470VGT6, 1024 kB) ·
+`450/UPD_ES.BIN` 485,248 B CRC `69B4126F` ·
+`450/UPD_EN.BIN` 484,540 B CRC `D87C7651` ·
+`450/UPD_RU.BIN` 490,276 B CRC `B94E4CC9` (GD32F450VET6, 512 kB) ·
+`470/UPD_ES.BIN` 485,264 B CRC `7EED0741` ·
+`470/UPD_EN.BIN` 484,572 B CRC `24E45552` ·
+`470/UPD_RU.BIN` 491,460 B CRC `66D5D910` (GD32F470VGT6, 1024 kB) ·
 **325 checks green, 0 failures** (`make comprueba`)
 
 📘 [User manual (PDF, ES + EN)](DeepSDR_Reload_Manual-ES-EN.pdf)

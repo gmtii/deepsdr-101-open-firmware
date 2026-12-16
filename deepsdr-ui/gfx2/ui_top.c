@@ -131,9 +131,31 @@ ui_top_hit_t ui_top_hit(uint16_t x, uint16_t y)
         return UI_TOP_HIT_NONE;
     }
     for (i = 0U; i < s_hits_n; i++) {
-        /* 3 px de margen a cada lado, por el mismo motivo. */
-        if ((int16_t)x >= (int16_t)(s_hits[i].x - 3) &&
-            (int16_t)x <  (int16_t)(s_hits[i].x + s_hits[i].w + 3)) {
+        /*
+         * MEDIO HUECO A CADA LADO, QUE NO SOBRE NI UN PIXEL - 15/12/2026.
+         *
+         * Eran 3, y el hueco entre chips (ST_CHIP_GAP) son 8: quedaban DOS
+         * PIXELES MUERTOS entre cada par de chips, que no eran de nadie. En
+         * un tactil resistivo donde ya cuesta acertar, un toque que cae ahi
+         * no hace nada y el usuario no sabe por que.
+         *
+         * Lo levanto el colaborador de la version rusa, al que le pidieron
+         * agrandar el toque del NCO. El lo resolvio dandole al NCO los ocho
+         * pixeles de sus dos huecos; esto lo arregla para LOS CINCO, que
+         * tienen el mismo problema, y de paso no hay que preguntarle a nadie
+         * que chip es: con 4 el reparto es exacto -el de la izquierda llega
+         * hasta +4 sin incluirlo y el de la derecha empieza justo en -4-,
+         * asi que no hay hueco muerto ni solape.
+         *
+         * Lo que NO se copia es ensanchar el chip del NCO a 60 px. Ver
+         * chip_w_crudo() ahi arriba: los cuatro fijos ya sumaban 263 px
+         * donde solo hay 246 en el peor caso, y por eso se bajo la fuente.
+         * Ensanchar uno vuelve a tirar otro fuera de la franja.
+         *
+         * Lo mide sim/chipstest.c, que recorre ui_top_hit() pixel a pixel.
+         */
+        if ((int16_t)x >= (int16_t)(s_hits[i].x - 4) &&
+            (int16_t)x <  (int16_t)(s_hits[i].x + s_hits[i].w + 4)) {
             return (ui_top_hit_t)s_hits[i].id;
         }
     }

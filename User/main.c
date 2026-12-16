@@ -11231,7 +11231,20 @@ static void menu_tile_zoom_callback(void *widget, ui_event_t event, void *user_d
              * al salir de 1x, que es la unica posicion donde existe. */
             switch (s_spec_zoom) {
             case SPEC_ZOOM_1X:
-                if (!s_rbw_fina) { s_rbw_fina = 1U; }
+                /* Y EN DIRECTO EL FINO NI SE PISA - 15/12/2026, levantado
+                 * comparando con el arbol del colaborador, que ahi abajo
+                 * cuenta 1x 2x 4x 8x y ya esta.
+                 *
+                 * El fino estrecha la ventana ALIMENTANDO el diezmador con
+                 * menos muestras, y en muestreo directo no hay diezmador:
+                 * la transformada son siempre las mismas 512 muestras
+                 * reales y el zoom es un recorte. Desde que la V6.99
+                 * conecto el zoom aqui, el ciclo pasaba por una posicion
+                 * que no cambiaba un solo pixel: la celda decia "1x fino
+                 * (ahora no)" -que es verdad y por eso no se vio- y el
+                 * siguiente toque seguia. Un toque de cada cinco tirado. */
+                if (s_vlf)       { s_spec_zoom = SPEC_ZOOM_2X; }
+                else if (!s_rbw_fina) { s_rbw_fina = 1U; }
                 else             { s_rbw_fina = 0U; s_spec_zoom = SPEC_ZOOM_2X; }
                 break;
             case SPEC_ZOOM_2X: s_spec_zoom = SPEC_ZOOM_4X; break;
@@ -14257,7 +14270,8 @@ static const char *ajuste_valor(uint8_t id, char *buf)
         if (s_spec_zoom == SPEC_ZOOM_8X) { return "8x"; }
         if (s_spec_zoom == SPEC_ZOOM_4X) { return "4x"; }
         if (s_spec_zoom == SPEC_ZOOM_2X) { return "2x"; }
-        if (!s_rbw_fina)                 { return "1x"; }
+        /* En directo no hay fino que valga: ver el ciclo del boton. */
+        if (s_vlf || !s_rbw_fina)        { return "1x"; }
         return espectro_fino_vale(sdr_rx_get_block_samples())
                ? tr("1x fino", "1x fine")
                : tr("1x fino (ahora no)", "1x fine (not now)");

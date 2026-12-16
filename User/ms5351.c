@@ -83,6 +83,7 @@ void ms5351_set_xtal_hz(uint32_t xtal_hz)
  */
 
 #define REG_OE_CTRL      3U
+#define REG_DIS_STATE   24U   /* el nivel de cada salida CUANDO ESTA APAGADA */
 #define REG_CLK0_CTRL    16U
 #define REG_CLK2_CTRL    18U
 #define REG_MSNB_BASE    34U
@@ -1310,9 +1311,61 @@ uint8_t ms5351_set_lo_freq(uint32_t freq_hz)
  * function's own header comment ("no separate re-enable call
  * needed").
  */
+/*
+ * SOLTAR DE VERDAD, QUE ES LO QUE YA PEDIA EL COMENTARIO DE ARRIBA - 15/12/2026.
+ *
+ * *** Lo levanto el colaborador que hizo la traduccion rusa, a quien se
+ * lo reporto un usuario de su version con el polimetro delante. ***
+ *
+ * Ahi arriba, en esta misma cabecera, estaba escrito desde el primer dia
+ * que el traspaso al temporizador del GD32 "requires the MS5351 side to
+ * be a GENUINE Hi-Z, not just quiet". Y lo que hacia esta funcion era
+ * justamente lo segundo y no lo primero.
+ *
+ * El registro 3 solo APAGA la salida. Lo que hace la patilla mientras
+ * esta apagada lo dice el registro 24, dos bits por salida, y de fabrica
+ * valen 00: EXCITANDO A NIVEL BAJO. O sea que esta funcion devolvia 1,
+ * el que llamaba la creia, ponia PA6/PA7 como salidas fijas encima... y
+ * el MS5351 seguia tirando de esas mismas mallas hacia abajo.
+ *
+ * Eso es exactamente el escenario que describe lo_gen_gd32_directo() en
+ * lo_gen_gd32.c: dos excitadores sobre el mismo nodo a traves de dos
+ * resistencias de 100 ohmios. Y como son 100 ohmios y no un corto, no
+ * revienta nada: queda un divisor. Lo que midio ese usuario en muestreo
+ * directo fueron unos 2 V donde tenia que haber 3, y el consumo pasando
+ * de un miliamperio a siete. Las dos cifras son suyas y no estan
+ * repetidas aqui con un polimetro: lo que SI esta comprobado aqui es lo
+ * que las explica, que son el valor de fabrica del registro 24 y que
+ * nadie lo escribia en todo el arbol.
+ *
+ * Asi que antes de apagar se le dice al registro 24 que CLK0 y CLK1 se
+ * queden en alta impedancia, se relee para confirmarlo, y solo entonces
+ * se apagan. Si cualquiera de esos pasos no contesta o no cuadra, esto
+ * devuelve CERO y el que llama no pincha el temporizador encima: la
+ * radio se queda como estaba, que es lo que ya hacen los dos sitios que
+ * llaman aqui.
+ *
+ * Se preservan los bits de CLK2 y CLK3, que son los de arriba del
+ * registro: CLK2 lo usa el reloj de 8 MHz del codec y no es cosa nuestra
+ * decidir como se queda cuando se apague.
+ *
+ * NO HACE FALTA DESHACERLO al volver a encender. El registro 24 solo
+ * manda mientras la salida esta apagada; en cuanto el registro 3 la
+ * vuelve a abrir, la patilla saca su cuadrada igual que siempre.
+ */
+static uint8_t rd_reg(uint8_t reg, uint8_t *val, const char *what); /* se define mas abajo */
+
 uint8_t ms5351_lo_disable(void)
 {
     uint8_t ok = 1;
+    uint8_t est;
+
+    /* 00 bajo, 01 alto, 10 alta impedancia, 11 no se apaga nunca. */
+    if (!rd_reg(REG_DIS_STATE, &est, "reg24 leer")) { return 0U; }
+    if (!wr_reg(REG_DIS_STATE, (uint8_t)((est & 0xF0U) | 0x0AU),
+                "reg24 CLK0|CLK1 alta impedancia")) { return 0U; }
+    if (!rd_reg(REG_DIS_STATE, &est, "reg24 releer")) { return 0U; }
+    if ((est & 0x0FU) != 0x0AU) { return 0U; }
 
     ok &= wr_reg(REG_OE_CTRL, 0xFFU, "reg3 OE=all off (lo_disable)");
     ok &= wr_reg(REG_CLK0_CTRL, 0x80U, "reg16 CLK0 power down (lo_disable)");
@@ -1321,7 +1374,13 @@ uint8_t ms5351_lo_disable(void)
     s_last_div = 0U;
     s_last_lowf_zone = 0U;
 
-    return ok;
+    /* Y que el apagado se haya quedado puesto, que es lo que el que llama
+       cree cuando esto devuelve 1. */
+    if (!ok) { return 0U; }
+    if (!rd_reg(REG_OE_CTRL, &est, "reg3 releer")) { return 0U; }
+    if ((est & 0x03U) != 0x03U) { return 0U; }
+
+    return 1U;
 }
 
 /* ---- CLK2 auxiliary 8MHz ------------------------------------------ */

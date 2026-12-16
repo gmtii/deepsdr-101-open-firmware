@@ -559,7 +559,22 @@ ruso:
 ruso450:
 	@$(MAKE) ruso450_ RU_FONT_PROFILE=$(RU_FONT_PROFILE_450)
 
-RU_FONT_PROFILE_450 ?= 3
+#
+# Y DESDE LA V7.00 EL 450 VA EN EL 2 - 15/12/2026, y por sitio.
+#
+#   perfil 3   la imagen mide 491.428 y quedan     92 bytes
+#   perfil 2   la imagen mide 490.276 y quedan  1.244 bytes
+#
+# Noventa y dos bytes no son un margen: son que el siguiente rotulo que
+# alguien escriba en ruso no entra, y el aviso llega del enlazador y no
+# del banco. Lo que cuesta el 2 es que la NEGRITA de 14 px pierde sus
+# glifos cirilicos propios y pasa a escalarlos; el 11 px y la redonda de
+# 14 los conservan. El 470 se queda en el 3, que ahi sobra medio mega.
+#
+# Es ademas lo que lleva el colaborador en su version, que es quien lee
+# esa pantalla en ruso todos los dias.
+#
+RU_FONT_PROFILE_450 ?= 2
 
 .PHONY: ruso450_
 ruso450_:

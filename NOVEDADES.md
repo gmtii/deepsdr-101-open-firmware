@@ -18,6 +18,52 @@ ordered by date, does not spare the detail, and is not published.
 
 ---
 
+## V7.00 · 2026-12-15
+
+### Qué cambia
+
+- **El mezclador se suelta de verdad al pasar a muestreo directo.** Al
+  dejar el oscilador, CLK0 y CLK1 del MS5351 quedaban *excitando a nivel
+  bajo* en vez de sueltas, mientras el GD32 ponía sus dos patillas encima
+  sobre las mismas mallas. Dos excitadores peleándose a través de dos
+  resistencias de 100 Ω: nivel equivocado en el mezclador y corriente
+  gastada para nada. Ahora se les dice que se queden en alta impedancia,
+  se relee para confirmarlo, y si no se confirma **no se sigue**: la
+  radio se queda como estaba en vez de pinchar un generador encima del
+  otro. Lo levantó el colaborador de la versión rusa, a quien se lo
+  reportó un usuario con el polímetro delante.
+- **En VLF el botón del zoom ya no pasa por una posición muerta.** El
+  ancho de banda fino no existe en muestreo directo, así que el ciclo es
+  1x, 2x, 4x, 8x y vuelta. Antes se comía un toque de cada cinco.
+- **Los huecos entre las casillas de la franja de arriba ya son de
+  alguien.** Había dos píxeles muertos entre cada par: un toque que caía
+  ahí no hacía nada. Ahora cada casilla se queda con medio hueco.
+- **La imagen rusa del 450** pasa al perfil de fuente 2 para tener sitio:
+  la negrita de 14 px escala sus glifos cirílicos en vez de llevar los
+  suyos. El 470 no cambia.
+
+### What's new
+
+- **The mixer is now genuinely released when direct sampling takes
+  over.** When the local oscillator was dropped, the MS5351's CLK0 and
+  CLK1 were left *driving low* rather than released, while the GD32 drove
+  the very same nets through two 100 Ω resistors. Two drivers fighting
+  over one node: the wrong level at the mixer and current burned for
+  nothing. They are now set to high impedance, the setting is read back,
+  and if it cannot be confirmed the handover **does not happen** — the
+  radio stays as it was instead of stacking one generator on the other.
+  Raised by the Russian translation contributor, reported to him by a
+  user with a meter in hand.
+- **In VLF the zoom button no longer stops at a dead position.** Fine
+  resolution bandwidth does not exist in direct sampling, so the cycle is
+  1x, 2x, 4x, 8x and round. One press in five used to do nothing.
+- **The gaps between the status-bar chips now belong to someone.** Two
+  dead pixels sat between each pair; a touch landing there did nothing.
+  Each chip now owns half of each gap.
+- **The 450 Russian image** moves to font profile 2 to make room: the
+  14 px bold scales its Cyrillic glyphs instead of carrying its own. The
+  470 is unchanged.
+
 ## V6.99 · 2026-12-10
 
 ### Qué cambia
